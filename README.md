@@ -115,7 +115,7 @@ Press **ANALYZE** for the verdict, the risk and edge results, the biggest causes
 |---|---|
 | **Verdict banner** | One decision with the single rule that produced it, in plain words. |
 | **RISK** | Loss per trade, max drawdown, worst trade and open risk at the tested size. These depend on lot size. |
-| **EDGE** | Trades, profit factor, win rate vs breakeven win rate, avg win / avg loss vs the ratio needed, expectancy, shock damage. These don't depend on lot size. |
+| **EDGE** | Trades, profit factor, win rate vs breakeven win rate, wins to cover 1 loss (how many average wins it takes to earn back one average loss), expectancy, shock damage. These don't depend on lot size. |
 | **Balance chart** | The balance over the test, with each market regime shaded and the maximum drawdown marked. |
 | **Profit by regime** | How the EA did in quiet, trending and high volatility markets. |
 | **Shocks** | How many trades were caught in a black swan, the share that closed in profit or loss, and the amounts. |
@@ -140,7 +140,7 @@ benchmarks below are the Standard profiles, which you can change (see *Benchmark
 | **Edge** | trades | min 30 |
 | | profit factor | min 1.20 |
 | | win rate | above the breakeven win rate |
-| | avg win / avg loss | at least the ratio needed for a profit factor of 1.20 at this win rate |
+| | wins to cover 1 loss | average loss ÷ average win; at most what a profit factor of 1.20 allows at this win rate |
 | | expectancy per trade | min +0.10R |
 | | shock damage | at least 5 shocks caught, erasing at most 50% of the profit made outside them |
 
