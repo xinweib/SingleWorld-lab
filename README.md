@@ -21,23 +21,83 @@ Each report is generated automatically from a Strategy Tester run and saved as a
 EA names are blanked out in these examples.
 
 ### TRADE: edge and risk both pass
-![TRADE example](examples/report_screenshots/Passed-1.png)
+![TRADE report](examples/reports/verdict-trade.png)
 
 Profit factor 1.65, 1.0% risk per trade, 5.4% max drawdown, profitable in every regime, and net positive (+134.24)
 across the 24 trades caught in shocks.
 
 ### FIX SIZING THEN RETEST: good edge, oversized positions
-![FIX SIZING THEN RETEST example](examples/report_screenshots/need-fix1.png)
+![FIX SIZING THEN RETEST report](examples/reports/verdict-fix-sizing.png)
 
 The edge passes (profit factor 1.56, win rate 75.5% against a 66.5% breakeven), but each losing trade costs 8% of the
 deposit and the drawdown reaches 39.5%. The strategy is fine; the position size is not.
 
 ### DO NOT TRADE: the edge fails
-![DO NOT TRADE example](examples/report_screenshots/failed-1.png)
+![DO NOT TRADE report](examples/reports/verdict-do-not-trade.png)
 
 An 85% win rate looks impressive, but the average win is only 0.19× the average loss (0.21 needed), so the profit
 factor is 1.08 and shocks erased 58% of the profit. The report states what the payoff ratio would have to become, and
 why changing the lot size can't fix it.
+
+---
+
+## The synthetic world
+
+The Lab reshuffles your symbol's own price history into a new market, then injects the conditions that break
+strategies. Regime windows and black swans are marked directly on the chart, so you can see exactly what the EA went
+through.
+
+**Regime changes.** The market switches between quiet ranges, high-volatility expansions and strong up or down trends.
+
+![Regime changes on the synthetic chart](examples/synthetic-world/regime-changes.png)
+
+**Black swans.** Sudden extreme crashes and spikes (marked **SWAN**, with their size as a multiple of a normal bar),
+followed by turbulent aftermaths and occasional secondary gaps.
+
+![Regimes with black swan shocks](examples/synthetic-world/regimes-with-black-swans.png)
+
+- **Built from real history.** Block bootstrap, bar shuffle, or volatility and drift randomisation keep the
+  instrument's character without repeating the past.
+- **Valid at every timeframe.** Each bar is expanded into continuous 1-minute bars, so EAs that read M1 data or need
+  ticks every minute work normally.
+- **Warm-up history.** A year of real history sits in front of the world, so indicators are ready on day one.
+- **Reproducible.** The same seed rebuilds exactly the same world, so several EAs can be compared fairly.
+
+---
+
+## Installation
+
+1. In MetaTrader 5, open **File → Open Data Folder**.
+2. Copy this repository's `MQL5` folder into it, merging with the existing folder.
+3. In MetaEditor, compile **`MQL5\Experts\SingleWorld\SingleWorld_Lab.mq5`**.
+
+The Lab is a single EA with a three-tab dashboard. It never places a trade and uses no DLLs.
+
+---
+
+## Quick start
+
+Open a chart of the **real** symbol and timeframe you want to stress, for example XAUUSD M15, and attach
+**SingleWorld_Lab**. Hover over any field or button for a one-line explanation.
+
+### 1. Build the world
+Choose a name for the synthetic symbol (for example `XAUUSD_SYN`), adjust the stress settings if needed, and press
+**BUILD WORLD**. The result card confirms the dates, the seed, the regimes and shocks injected, and the price range.
+
+![Build World tab](examples/dashboard/01-build-world.png)
+
+### 2. Run the test
+The tab lists the exact Strategy Tester settings for the world you just built. Run your EA with them. When it
+finishes, go to the *Backtest* tab, right-click, choose **Report → Open XML**, and save it as
+**`ReportTester-111070.xlsx`** in the folder shown.
+
+![Run the Test tab](examples/dashboard/02-run-the-test.png)
+
+### 3. Analyze
+Press **ANALYZE** for the verdict, the risk and edge results, the biggest causes, regimes and shocks. Press
+**OPEN REPORT** for the full one-page report, which is also saved as `MQL5\Files\SingleWorld_Report.bmp`.
+
+![Analyze tab](examples/dashboard/03-analyze.png)
 
 ---
 
@@ -54,54 +114,7 @@ why changing the lot size can't fix it.
 | **WHY** | The causes, biggest first, each with its number. |
 | **NOTICE** | The result comes from one synthetic world (seed shown); re-test on more seeds for full coverage. |
 
-Every figure sits next to its benchmark. Green means pass, red means fail; colour is used for nothing else.
-
----
-
-## How it works
-
-```
- 1. BUILD WORLD          2. RUN THE TEST             3. ANALYZE
- ───────────────         ──────────────────          ─────────────────────────
- Real price history  →   Strategy Tester runs    →   Reads the tester report,
- reshuffled into a       your EA (.ex5) on the       rebuilds every position,
- synthetic symbol with   synthetic symbol            applies fixed rules and
- regimes + black swans                               draws the decision report
-```
-
-Everything runs from **one EA with a three-tab dashboard**, attached to a normal chart. The Lab itself never places a
-trade and uses no DLLs.
-
-### The synthetic world
-- **Built from real history.** Your symbol's own bars are reshuffled (block bootstrap, bar shuffle, or volatility and
-  drift randomisation), so the world keeps the instrument's character without repeating the past.
-- **Regime changes.** The world switches between quiet ranges, high-volatility expansions and strong up or down trends.
-- **Black swans.** Sudden extreme crashes and spikes, with gaps and turbulent aftermaths.
-- **Valid at every timeframe.** Each bar is expanded into continuous 1-minute bars, so EAs that read M1 data or need
-  ticks every minute work normally.
-- **Warm-up history.** A year of real history sits in front of the world, so indicators are ready on day one.
-- **Reproducible.** The same seed rebuilds exactly the same world, so you can compare several EAs fairly.
-
----
-
-## Installation
-
-1. In MetaTrader 5, open **File → Open Data Folder**.
-2. Copy this repository's `MQL5` folder into it, merging with the existing folder.
-3. In MetaEditor, compile **`MQL5\Experts\SingleWorld\SingleWorld_Lab.mq5`**.
-
-## Quick start
-
-1. Open a chart of the **real** symbol and timeframe you want to stress, for example XAUUSD M15, and attach
-   **SingleWorld_Lab**.
-2. **Tab 1, BUILD WORLD:** choose a name for the synthetic symbol (e.g. `XAUUSD_SYN`) and press **BUILD WORLD**.
-3. **Tab 2, RUN THE TEST:** follow the listed Strategy Tester settings (symbol, timeframe, dates, modelling) and run
-   your EA. When it finishes, go to the *Backtest* tab, right-click, choose **Report → Open XML**, and save it as
-   **`ReportTester-111070.xlsx`** in the folder shown on the tab.
-4. **Tab 3, ANALYZE:** press **ANALYZE** for the verdict, then **OPEN REPORT** for the full page. The report is also
-   saved as `MQL5\Files\SingleWorld_Report.bmp`.
-
-> Tip: hover over any field or button in the dashboard for a one-line explanation.
+Every figure sits next to its benchmark. Green means pass, red means fail.
 
 ---
 
@@ -145,8 +158,8 @@ The benchmarks are constants (`SW_LIM_*`) at the top of `SingleWorldEvaluator.mq
 | Warm-up days | Real history placed before the world, so indicators are ready from the start. |
 | Perturbation mode | How real history is reshuffled. |
 
-The **Open world chart** button shows the synthetic market with regime and black swan markers. **DELETE WORLD**
-removes the synthetic symbol and all its files.
+**Open world chart** shows the synthetic market with its regime and black swan markers. **DELETE WORLD** removes the
+synthetic symbol and all its files.
 
 **Tab 2: Run the Test**: the exact Strategy Tester settings for the world you just built.
 
@@ -180,7 +193,10 @@ MQL5/
    ├─ SingleWorldEvaluator.mqh     stress windows, loss drivers, the decision rules
    ├─ SingleWorldPresent.mqh       the one-page report
    └─ SingleWorldCommon.mqh        shared types, event log, chart markers
-examples/report_screenshots/       the example reports above
+examples/
+├─ reports/                        example decision reports (one per verdict)
+├─ synthetic-world/                regime and black swan charts
+└─ dashboard/                      the three dashboard tabs
 ```
 
 ---
