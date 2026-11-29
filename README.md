@@ -1,0 +1,200 @@
+# SingleWorld Lab: stress-test any MT5 Expert Advisor before you trust it
+
+**SingleWorld Lab** is a MetaTrader 5 toolkit that puts an Expert Advisor through a synthetic market built to break it,
+with **regime changes** and **black swan shocks**, and turns the Strategy Tester result into a one-page decision report.
+
+It works with **any EA, including paid MQL5 Market EAs you only have as `.ex5`**. No source code is needed, and nothing
+is injected into the EA. The Lab builds the world, tells you exactly how to run the test, reads the tester report and
+gives one of three plain verdicts:
+
+| | Verdict | Meaning |
+|---|---|---|
+| 🟢 | **TRADE** | The EA has an edge, and its risk is within limits at the tested lot size. |
+| 🟠 | **FIX SIZING THEN RETEST** | The edge is real, but the lot size is too large. Smaller positions would pass. |
+| 🔴 | **DO NOT TRADE** | The edge fails, or isn't proven. A different lot size can't fix that. |
+
+---
+
+## Example reports
+
+Each report is generated automatically from a Strategy Tester run and saved as an image for slides or email.
+EA names are blanked out in these examples.
+
+### TRADE: edge and risk both pass
+![TRADE example](examples/report_screenshots/Passed-1.png)
+
+Profit factor 1.65, 1.0% risk per trade, 5.4% max drawdown, profitable in every regime, and net positive (+134.24)
+across the 24 trades caught in shocks.
+
+### FIX SIZING THEN RETEST: good edge, oversized positions
+![FIX SIZING THEN RETEST example](examples/report_screenshots/need-fix1.png)
+
+The edge passes (profit factor 1.56, win rate 75.5% against a 66.5% breakeven), but each losing trade costs 8% of the
+deposit and the drawdown reaches 39.5%. The strategy is fine; the position size is not.
+
+### DO NOT TRADE: the edge fails
+![DO NOT TRADE example](examples/report_screenshots/failed-1.png)
+
+An 85% win rate looks impressive, but the average win is only 0.19× the average loss (0.21 needed), so the profit
+factor is 1.08 and shocks erased 58% of the profit. The report states what the payoff ratio would have to become, and
+why changing the lot size can't fix it.
+
+---
+
+## What the report shows
+
+| Section | What it tells you |
+|---|---|
+| **Verdict banner** | One decision with the single rule that produced it, in plain words. |
+| **RISK** | Loss per trade, max drawdown, worst trade and open risk at the tested size. These depend on lot size. |
+| **EDGE** | Trades, profit factor, win rate vs breakeven win rate, avg win / avg loss vs the ratio needed, expectancy, shock damage. These don't depend on lot size. |
+| **Balance chart** | The balance over the test, with each market regime shaded and the maximum drawdown marked. |
+| **Profit by regime** | How the EA did in quiet, trending and high-volatility markets. |
+| **Shocks** | How many trades were caught in a black swan, the share that closed in profit or loss, and the amounts. |
+| **WHY** | The causes, biggest first, each with its number. |
+| **NOTICE** | The result comes from one synthetic world (seed shown); re-test on more seeds for full coverage. |
+
+Every figure sits next to its benchmark. Green means pass, red means fail; colour is used for nothing else.
+
+---
+
+## How it works
+
+```
+ 1. BUILD WORLD          2. RUN THE TEST             3. ANALYZE
+ ───────────────         ──────────────────          ─────────────────────────
+ Real price history  →   Strategy Tester runs    →   Reads the tester report,
+ reshuffled into a       your EA (.ex5) on the       rebuilds every position,
+ synthetic symbol with   synthetic symbol            applies fixed rules and
+ regimes + black swans                               draws the decision report
+```
+
+Everything runs from **one EA with a three-tab dashboard**, attached to a normal chart. The Lab itself never places a
+trade and uses no DLLs.
+
+### The synthetic world
+- **Built from real history.** Your symbol's own bars are reshuffled (block bootstrap, bar shuffle, or volatility and
+  drift randomisation), so the world keeps the instrument's character without repeating the past.
+- **Regime changes.** The world switches between quiet ranges, high-volatility expansions and strong up or down trends.
+- **Black swans.** Sudden extreme crashes and spikes, with gaps and turbulent aftermaths.
+- **Valid at every timeframe.** Each bar is expanded into continuous 1-minute bars, so EAs that read M1 data or need
+  ticks every minute work normally.
+- **Warm-up history.** A year of real history sits in front of the world, so indicators are ready on day one.
+- **Reproducible.** The same seed rebuilds exactly the same world, so you can compare several EAs fairly.
+
+---
+
+## Installation
+
+1. In MetaTrader 5, open **File → Open Data Folder**.
+2. Copy this repository's `MQL5` folder into it, merging with the existing folder.
+3. In MetaEditor, compile **`MQL5\Experts\SingleWorld\SingleWorld_Lab.mq5`**.
+
+## Quick start
+
+1. Open a chart of the **real** symbol and timeframe you want to stress, for example XAUUSD M15, and attach
+   **SingleWorld_Lab**.
+2. **Tab 1, BUILD WORLD:** choose a name for the synthetic symbol (e.g. `XAUUSD_SYN`) and press **BUILD WORLD**.
+3. **Tab 2, RUN THE TEST:** follow the listed Strategy Tester settings (symbol, timeframe, dates, modelling) and run
+   your EA. When it finishes, go to the *Backtest* tab, right-click, choose **Report → Open XML**, and save it as
+   **`ReportTester-111070.xlsx`** in the folder shown on the tab.
+4. **Tab 3, ANALYZE:** press **ANALYZE** for the verdict, then **OPEN REPORT** for the full page. The report is also
+   saved as `MQL5\Files\SingleWorld_Report.bmp`.
+
+> Tip: hover over any field or button in the dashboard for a one-line explanation.
+
+---
+
+## How the decision is made
+
+Fixed rules decide, and the banner, the dashboard and the text report all show the same result.
+
+| Side | Check | Benchmark |
+|---|---|---|
+| **Risk** | loss per trade | max 2% of deposit |
+| | max drawdown | max 20% |
+| | worst single trade | max 5% |
+| | open risk (positions open together × typical loss) | max 6% |
+| **Edge** | trades | min 30 |
+| | profit factor | min 1.20 |
+| | win rate | above the breakeven win rate |
+| | avg win / avg loss | at least the ratio needed for a profit factor of 1.20 at this win rate |
+| | expectancy per trade | min +0.10R |
+| | shock damage | at least 5 shocks caught, erasing at most 50% of the profit made outside them |
+
+- **TRADE**: edge passes, and risk passes at the tested size.
+- **FIX SIZING THEN RETEST**: edge passes; risk fails as tested but passes once every trade is rescaled to 2% or 1%
+  risk. The rescale accounts for the broker's minimum lot size.
+- **DO NOT TRADE**: edge fails or isn't proven, or risk fails even at 1%.
+
+The benchmarks are constants (`SW_LIM_*`) at the top of `SingleWorldEvaluator.mqh`.
+
+---
+
+## Dashboard reference
+
+**Tab 1: Build World**
+
+| Field | What it does |
+|---|---|
+| Custom symbol name | Name of the synthetic symbol you pick in the Strategy Tester. |
+| Random seed | 0 builds a new random world; reuse a seed to rebuild exactly the same world (**LOAD LAST SEED** fills it in). |
+| Lookback bars | How much real history is reshuffled into the world, i.e. how long the test runs. |
+| Black swans (% of time) | Share of the test period hit by sudden extreme crashes or spikes (max about 34%). |
+| Regime length (% of world) | How long each market regime lasts: 33% gives 3 regimes, 10% gives 10. |
+| Warm-up days | Real history placed before the world, so indicators are ready from the start. |
+| Perturbation mode | How real history is reshuffled. |
+
+The **Open world chart** button shows the synthetic market with regime and black swan markers. **DELETE WORLD**
+removes the synthetic symbol and all its files.
+
+**Tab 2: Run the Test**: the exact Strategy Tester settings for the world you just built.
+
+**Tab 3: Analyze**
+
+| Button | What it does |
+|---|---|
+| ANALYZE | Reads `ReportTester-111070.xlsx` and shows the verdict. |
+| OPEN REPORT | Opens the one-page report in its own window and saves it as an image. |
+| USE IN BUILD | Copies a stronger stress setting into tab 1 when the EA dodged most shocks or a regime had too few trades. |
+| DELETE RUN | Deletes this test run's files and keeps the world, so you can test the next EA on it. |
+
+All other settings (shock size, regime strength, aftermath length, and so on) are inputs of the Lab EA.
+
+---
+
+## Repository layout
+
+```
+MQL5/
+├─ Experts/SingleWorld/
+│  ├─ SingleWorld_Lab.mq5          the tool: dashboard EA (attach this)
+│  ├─ SingleWorld_DemoEA.mq5       example EA for checking the pipeline
+│  └─ SingleWorld_ProbeEA.mq5      diagnostic EA: compares what an EA sees on real vs synthetic symbols
+└─ Include/SingleWorld/
+   ├─ SingleWorldLabDialog.mqh     dashboard UI
+   ├─ SingleWorldBuild.mqh         world building, custom symbol, warm-up
+   ├─ SingleWorldGenerator.mqh     perturbation, regimes, black swans, M1 expansion
+   ├─ SingleWorldXlsx.mqh          .xlsx tester-report reader (zip + DEFLATE, no DLLs)
+   ├─ SingleWorldReport.mqh        deal parsing and position rebuilding
+   ├─ SingleWorldEvaluator.mqh     stress windows, loss drivers, the decision rules
+   ├─ SingleWorldPresent.mqh       the one-page report
+   └─ SingleWorldCommon.mqh        shared types, event log, chart markers
+examples/report_screenshots/       the example reports above
+```
+
+---
+
+## Good to know
+
+- **One world is one sample.** Re-test on several seeds before relying on a result. Every report says so.
+- **Test on the timeframe you built from.** Price movement inside each bar is synthetic.
+- **Save the report with MT5 set to English** (*View → Languages*), so the deal columns are recognised.
+- **Magic numbers and position IDs aren't in the tester report.** Positions are rebuilt from the deals, which is exact
+  for totals, streaks and stacking.
+- **If an EA trades on the real symbol but not the synthetic one,** run `SingleWorld_ProbeEA` on both and compare its
+  `PROBE|` log lines. Some Market EAs need long indicator history; the warm-up exists for that reason.
+
+---
+
+*Synthetic world: a stress test, not a forecast. Nothing in this repository is financial advice.*
