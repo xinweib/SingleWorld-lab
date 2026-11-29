@@ -1,7 +1,13 @@
-# SingleWorld Lab: stress-test any MT5 Expert Advisor before you trust it
+# SingleWorld Lab: stress test any MT5 Expert Advisor
+<div align="center">
+
+![Platform](https://img.shields.io/badge/Platform-MetaTrader%205-blue)
+![Language](https://img.shields.io/badge/Language-MQL5%20(100%25%20Native)-brightgreen)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+</div>
 
 **SingleWorld Lab** is a MetaTrader 5 toolkit that puts an Expert Advisor through a synthetic market built to break it,
-with **regime changes** and **black swan shocks**, and turns the Strategy Tester result into a one-page decision report.
+with **regime changes** and **black swan shocks**, and turns the Strategy Tester result into a one page decision report.
 
 It works with **any EA, including paid MQL5 Market EAs you only have as `.ex5`**. No source code is needed, and nothing
 is injected into the EA. The Lab builds the world, tells you exactly how to run the test, reads the tester report and
@@ -47,7 +53,7 @@ The Lab reshuffles your symbol's own price history into a new market, then injec
 strategies. Regime windows and black swans are marked directly on the chart, so you can see exactly what the EA went
 through.
 
-**Regime changes.** The market switches between quiet ranges, high-volatility expansions and strong up or down trends.
+**Regime changes.** The market switches between quiet ranges, high volatility expansions and strong up or down trends.
 
 ![Regime changes on the synthetic chart](examples/synthetic-world/regime-changes.png)
 
@@ -58,9 +64,9 @@ followed by turbulent aftermaths and occasional secondary gaps.
 
 - **Built from real history.** Block bootstrap, bar shuffle, or volatility and drift randomisation keep the
   instrument's character without repeating the past.
-- **Valid at every timeframe.** Each bar is expanded into continuous 1-minute bars, so EAs that read M1 data or need
+- **Valid at every timeframe.** Each bar is expanded into continuous 1 minute bars, so EAs that read M1 data or need
   ticks every minute work normally.
-- **Warm-up history.** A year of real history sits in front of the world, so indicators are ready on day one.
+- **Warm up history.** A year of real history sits in front of the world, so indicators are ready on day one.
 - **Reproducible.** The same seed rebuilds exactly the same world, so several EAs can be compared fairly.
 
 ---
@@ -71,14 +77,14 @@ followed by turbulent aftermaths and occasional secondary gaps.
 2. Copy this repository's `MQL5` folder into it, merging with the existing folder.
 3. In MetaEditor, compile **`MQL5\Experts\SingleWorld\SingleWorld_Lab.mq5`**.
 
-The Lab is a single EA with a three-tab dashboard. It never places a trade and uses no DLLs.
+The Lab is a single EA with a three tab dashboard. It never places a trade and uses no DLLs.
 
 ---
 
 ## Quick start
 
 Open a chart of the **real** symbol and timeframe you want to stress, for example XAUUSD M15, and attach
-**SingleWorld_Lab**. Hover over any field or button for a one-line explanation.
+**SingleWorld_Lab**. Hover over any field or button for a one line explanation.
 
 ### 1. Build the world
 Choose a name for the synthetic symbol (for example `XAUUSD_SYN`), adjust the stress settings if needed, and press
@@ -88,14 +94,14 @@ Choose a name for the synthetic symbol (for example `XAUUSD_SYN`), adjust the st
 
 ### 2. Run the test
 The tab lists the exact Strategy Tester settings for the world you just built. Run your EA with them. When it
-finishes, go to the *Backtest* tab, right-click, choose **Report → Open XML**, and save it as
+finishes, go to the *Backtest* tab, right click, choose **Report → Open XML**, and save it as
 **`ReportTester-111070.xlsx`** in the folder shown.
 
 ![Run the Test tab](examples/dashboard/02-run-the-test.png)
 
 ### 3. Analyze
 Press **ANALYZE** for the verdict, the risk and edge results, the biggest causes, regimes and shocks. Press
-**OPEN REPORT** for the full one-page report, which is also saved as `MQL5\Files\SingleWorld_Report.bmp`.
+**OPEN REPORT** for the full one page report, which is also saved as `MQL5\Files\SingleWorld_Report.bmp`.
 
 ![Analyze tab](examples/dashboard/03-analyze.png)
 
@@ -109,10 +115,10 @@ Press **ANALYZE** for the verdict, the risk and edge results, the biggest causes
 | **RISK** | Loss per trade, max drawdown, worst trade and open risk at the tested size. These depend on lot size. |
 | **EDGE** | Trades, profit factor, win rate vs breakeven win rate, avg win / avg loss vs the ratio needed, expectancy, shock damage. These don't depend on lot size. |
 | **Balance chart** | The balance over the test, with each market regime shaded and the maximum drawdown marked. |
-| **Profit by regime** | How the EA did in quiet, trending and high-volatility markets. |
+| **Profit by regime** | How the EA did in quiet, trending and high volatility markets. |
 | **Shocks** | How many trades were caught in a black swan, the share that closed in profit or loss, and the amounts. |
 | **WHY** | The causes, biggest first, each with its number. |
-| **NOTICE** | The result comes from one synthetic world (seed shown); re-test on more seeds for full coverage. |
+| **NOTICE** | The result comes from one synthetic world (seed shown); retest on more seeds for full coverage. |
 
 Every figure sits next to its benchmark. Green means pass, red means fail.
 
@@ -155,7 +161,7 @@ The benchmarks are constants (`SW_LIM_*`) at the top of `SingleWorldEvaluator.mq
 | Lookback bars | How much real history is reshuffled into the world, i.e. how long the test runs. |
 | Black swans (% of time) | Share of the test period hit by sudden extreme crashes or spikes (max about 34%). |
 | Regime length (% of world) | How long each market regime lasts: 33% gives 3 regimes, 10% gives 10. |
-| Warm-up days | Real history placed before the world, so indicators are ready from the start. |
+| Warm up days | Real history placed before the world, so indicators are ready from the start. |
 | Perturbation mode | How real history is reshuffled. |
 
 **Open world chart** shows the synthetic market with its regime and black swan markers. **DELETE WORLD** removes the
@@ -168,7 +174,7 @@ synthetic symbol and all its files.
 | Button | What it does |
 |---|---|
 | ANALYZE | Reads `ReportTester-111070.xlsx` and shows the verdict. |
-| OPEN REPORT | Opens the one-page report in its own window and saves it as an image. |
+| OPEN REPORT | Opens the one page report in its own window and saves it as an image. |
 | USE IN BUILD | Copies a stronger stress setting into tab 1 when the EA dodged most shocks or a regime had too few trades. |
 | DELETE RUN | Deletes this test run's files and keeps the world, so you can test the next EA on it. |
 
@@ -203,13 +209,13 @@ examples/
 
 ## Good to know
 
-- **One world is one sample.** Re-test on several seeds before relying on a result. Every report says so.
+- **One world is one sample.** Re test on several seeds before relying on a result. Every report says so.
 - **Test on the timeframe you built from.** Price movement inside each bar is synthetic.
 - **Save the report with MT5 set to English** (*View → Languages*), so the deal columns are recognised.
 - **Magic numbers and position IDs aren't in the tester report.** Positions are rebuilt from the deals, which is exact
   for totals, streaks and stacking.
 - **If an EA trades on the real symbol but not the synthetic one,** run `SingleWorld_ProbeEA` on both and compare its
-  `PROBE|` log lines. Some Market EAs need long indicator history; the warm-up exists for that reason.
+  `PROBE|` log lines. Some Market EAs need long indicator history; the warmup exists for that reason.
 
 ---
 
