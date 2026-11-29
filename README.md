@@ -74,7 +74,8 @@ followed by turbulent aftermaths and occasional secondary gaps.
 ## Installation
 
 1. In MetaTrader 5, open **File → Open Data Folder**.
-2. Copy this repository's `MQL5` folder into it, merging with the existing folder.
+2. Copy this repository's `MQL5` folder into it, merging with the existing folder. Keep the `Include\SingleWorld`
+   folder: the EAs include their headers from there.
 3. In MetaEditor, compile **`MQL5\Experts\SingleWorld\SingleWorld_Lab.mq5`**.
 
 The Lab is a single EA with a three tab dashboard. It never places a trade and uses no DLLs.
@@ -87,7 +88,8 @@ Open a chart of the **real** symbol and timeframe you want to stress, for exampl
 **SingleWorld_Lab**. Hover over any field or button for a one line explanation.
 
 ### 1. Build the world
-Choose a name for the synthetic symbol (for example `XAUUSD_SYN`), adjust the stress settings if needed, and press
+Choose a name for the synthetic symbol (left blank, it becomes `<chart symbol>_SYN`, e.g. `XAUUSD_SYN`), adjust the
+stress settings if needed, and press
 **BUILD WORLD**. The result card confirms the dates, the seed, the regimes and shocks injected, and the price range.
 
 ![Build World tab](examples/dashboard/01-build-world.png)
@@ -95,7 +97,7 @@ Choose a name for the synthetic symbol (for example `XAUUSD_SYN`), adjust the st
 ### 2. Run the test
 The tab lists the exact Strategy Tester settings for the world you just built. Run your EA with them. When it
 finishes, go to the *Backtest* tab, right click, choose **Report → Open XML**, and save it as
-**`ReportTester-111070.xlsx`** in the folder shown.
+**`ReportTester-<your account number>.xlsx`** (MT5's default name) in the folder shown.
 
 ![Run the Test tab](examples/dashboard/02-run-the-test.png)
 
@@ -126,7 +128,8 @@ Every figure sits next to its benchmark. Green means pass, red means fail.
 
 ## How the decision is made
 
-Fixed rules decide, and the banner, the dashboard and the text report all show the same result.
+One set of rules decides, and the banner, the dashboard and the text report all show the same result. The
+benchmarks below are the Standard profiles, which you can change (see *Benchmark profiles*).
 
 | Side | Check | Benchmark |
 |---|---|---|
@@ -142,11 +145,33 @@ Fixed rules decide, and the banner, the dashboard and the text report all show t
 | | shock damage | at least 5 shocks caught, erasing at most 50% of the profit made outside them |
 
 - **TRADE**: edge passes, and risk passes at the tested size.
-- **FIX SIZING THEN RETEST**: edge passes; risk fails as tested but passes once every trade is rescaled to 2% or 1%
-  risk. The rescale accounts for the broker's minimum lot size.
+- **FIX SIZING THEN RETEST**: edge passes; risk fails as tested but passes once every trade is rescaled to the
+  profile's loss-per-trade limit (2% on Standard) or half of it. The rescale accounts for the broker's minimum lot size.
 - **DO NOT TRADE**: edge fails or isn't proven, or risk fails even at 1%.
 
-The benchmarks are constants (`SW_LIM_*`) at the top of `SingleWorldEvaluator.mqh`.
+### Benchmark profiles
+
+The table above shows the **Standard** profiles. Risk appetite differs between traders, so both sides are adjustable.
+Pick a profile in the **Risk** and **Edge** drop-downs on the Analyze tab. The report is re-judged instantly, with no
+retest, because benchmarks are applied at analysis time.
+
+| Risk profile | Loss per trade | Max drawdown | Worst trade | Open risk |
+|---|---|---|---|---|
+| Conservative | 1% | 10% | 3% | 3% |
+| **Standard** | 2% | 20% | 5% | 6% |
+| Aggressive | 3% | 35% | 8% | 10% |
+| Custom | EA inputs | | | |
+
+| Edge profile | Min trades | Min profit factor | Min expectancy | Max shock damage | Min shock hits |
+|---|---|---|---|---|---|
+| Strict | 50 | 1.40 | +0.20R | 30% | 10 |
+| **Standard** | 30 | 1.20 | +0.10R | 50% | 5 |
+| Lenient | 20 | 1.05 | +0.02R | 80% | 3 |
+| Custom | EA inputs | | | | |
+
+The FIX SIZING check rescales to the risk profile's loss-per-trade limit and to half of it. Every report names the
+profiles it was judged against, and a **Custom** profile is flagged as *user-set*, so a shared report always shows
+when the benchmarks were hand-picked.
 
 ---
 
@@ -173,7 +198,7 @@ synthetic symbol and all its files.
 
 | Button | What it does |
 |---|---|
-| ANALYZE | Reads `ReportTester-111070.xlsx` and shows the verdict. |
+| ANALYZE | Reads `ReportTester-<your account number>.xlsx` and shows the verdict. |
 | OPEN REPORT | Opens the one page report in its own window and saves it as an image. |
 | USE IN BUILD | Copies a stronger stress setting into tab 1 when the EA dodged most shocks or a regime had too few trades. |
 | DELETE RUN | Deletes this test run's files and keeps the world, so you can test the next EA on it. |
@@ -187,9 +212,7 @@ All other settings (shock size, regime strength, aftermath length, and so on) ar
 ```
 MQL5/
 ├─ Experts/SingleWorld/
-│  ├─ SingleWorld_Lab.mq5          the tool: dashboard EA (attach this)
-│  ├─ SingleWorld_DemoEA.mq5       example EA for checking the pipeline
-│  └─ SingleWorld_ProbeEA.mq5      diagnostic EA: compares what an EA sees on real vs synthetic symbols
+│  └─ SingleWorld_Lab.mq5          the tool: dashboard EA (attach this)
 └─ Include/SingleWorld/
    ├─ SingleWorldLabDialog.mqh     dashboard UI
    ├─ SingleWorldBuild.mqh         world building, custom symbol, warm-up
@@ -214,8 +237,12 @@ examples/
 - **Save the report with MT5 set to English** (*View → Languages*), so the deal columns are recognised.
 - **Magic numbers and position IDs aren't in the tester report.** Positions are rebuilt from the deals, which is exact
   for totals, streaks and stacking.
-- **If an EA trades on the real symbol but not the synthetic one,** run `SingleWorld_ProbeEA` on both and compare its
-  `PROBE|` log lines. Some Market EAs need long indicator history; the warmup exists for that reason.
+- **Several MT5 terminals on one PC** share the `Common\Files` folder. Building worlds in two terminals at once
+  overwrites each other's copy of `SingleWorld_Events.csv` there; use one terminal at a time.
+- **If an EA trades on the real symbol but not the synthetic one,** set the Lab input `InpCloneRealData = true` and
+  build again. This publishes *real* price data under the synthetic name. If the EA still won't trade, it refuses
+  custom symbols, and no synthetic world can change that. If it does trade, give it more warm up days: some Market EAs
+  need long indicator history before their first trade.
 
 ---
 
