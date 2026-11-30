@@ -15,9 +15,9 @@ gives one of three plain verdicts:
 
 | | Verdict | Meaning |
 |---|---|---|
-| 🟢 | **TRADE** | The EA has an edge, and its risk is within limits at the tested lot size. |
-| 🟠 | **FIX SIZING THEN RETEST** | The edge is real, but the lot size is too large. Smaller positions would pass. |
-| 🔴 | **DO NOT TRADE** | The edge fails, or isn't proven. A different lot size can't fix that. |
+| 🟢 | **ROBUST** | The EA has an edge, and its risk is within the benchmarks at the tested lot size. |
+| 🟠 | **RISK TOO HIGH** | The edge passes, but risk fails at the tested lot size. The first reason line states whether it passes once every trade is rescaled to a smaller size. |
+| 🔴 | **NO EDGE** | The edge fails, or isn't proven. A different lot size doesn't change that. |
 
 ---
 
@@ -26,24 +26,29 @@ gives one of three plain verdicts:
 Each report is generated automatically from a Strategy Tester run and saved as an image for slides or email.
 EA names are blanked out in these examples.
 
-### TRADE: edge and risk both pass
-![TRADE report](examples/reports/verdict-trade.png)
+### ROBUST: edge and risk both pass
+![ROBUST report](examples/reports/verdict-robust.png)
 
-Profit factor 1.65, 1.0% risk per trade, 5.4% max drawdown, profitable in every regime, and net positive (+134.24)
-across the 24 trades caught in shocks.
+Profit factor 1.54 and a 71.4% win rate against a 61.9% breakeven. A typical losing trade costs 0.4% of the balance
+and the maximum drawdown is 1.9%. The 12 trades caught in shocks finished net positive.
 
-### FIX SIZING THEN RETEST: good edge, oversized positions
-![FIX SIZING THEN RETEST report](examples/reports/verdict-fix-sizing.png)
+### RISK TOO HIGH: good edge, oversized positions
+![RISK TOO HIGH report](examples/reports/verdict-risk-too-high.png)
 
-The edge passes (profit factor 1.56, win rate 75.5% against a 66.5% breakeven), but each losing trade costs 8% of the
-deposit and the drawdown reaches 39.5%. The strategy is fine; the position size is not.
+The edge passes (profit factor 1.44, win rate 70.7% against a 62.6% breakeven), but a typical losing trade costs 3.0%
+of the balance against a 2% benchmark. The first reason states what rescaling shows: risk passes at 2% per trade.
 
-### DO NOT TRADE: the edge fails
-![DO NOT TRADE report](examples/reports/verdict-do-not-trade.png)
+### NO EDGE: risk is fine, the edge is not
+![NO EDGE report](examples/reports/verdict-no-edge.png)
 
-An 85% win rate looks impressive, but the average win is only 0.19× the average loss (0.21 needed), so the profit
-factor is 1.08 and shocks erased 58% of the profit. The report states what the payoff ratio would have to become, and
-why changing the lot size can't fix it.
+Every risk figure passes and the win rate is 84.9%, but expectancy is only +0.03R per trade (min +0.10R) and shocks
+erased 61% of the profit made in normal market time. A different lot size doesn't change either.
+
+### NO EDGE: when risk and edge both fail
+![NO EDGE report with risk also failing](examples/reports/verdict-no-edge-risk-also-fails.png)
+
+All four risk checks fail (11.9% per losing trade, 59.3% drawdown), and so does the edge (profit factor 1.02). The edge
+failure decides the verdict, so the report says NO EDGE, not RISK TOO HIGH, and lists the edge reasons first.
 
 ---
 
@@ -102,7 +107,7 @@ finishes, go to the *Backtest* tab, right click, choose **Report → Open XML**,
 ![Run the Test tab](examples/dashboard/02-run-the-test.png)
 
 ### 3. Analyze
-Press **ANALYZE** for the verdict, the risk and edge results, the biggest causes, regimes and shocks. Press
+Press **ANALYZE** for the verdict, the risk and edge results, the reasons behind the verdict, regimes and shocks. Press
 **OPEN REPORT** for the full one page report, which is also saved as `MQL5\Files\SingleWorld_Report.bmp`.
 
 ![Analyze tab](examples/dashboard/03-analyze.png)
@@ -113,13 +118,13 @@ Press **ANALYZE** for the verdict, the risk and edge results, the biggest causes
 
 | Section | What it tells you |
 |---|---|
-| **Verdict banner** | One decision with the single rule that produced it, in plain words. |
+| **Verdict banner** | One word or phrase: ROBUST (green), RISK TOO HIGH (amber) or NO EDGE (red). |
 | **RISK** | Loss per trade, max drawdown, worst trade and open risk at the tested size. These depend on lot size. |
 | **EDGE** | Trades, profit factor, win rate vs breakeven win rate, wins to cover 1 loss (how many average wins it takes to earn back one average loss), expectancy, shock damage. These don't depend on lot size. |
 | **Balance chart** | The balance over the test, with each market regime shaded and the maximum drawdown marked. |
 | **Profit by regime** | How the EA did in quiet, trending and high volatility markets. |
 | **Shocks** | How many trades were caught in a black swan, the share that closed in profit or loss, and the amounts. |
-| **WHY** | The causes, biggest first, each with its number. |
+| **Reasons** | Headed by the verdict: *What stood out* (ROBUST), *Where the risk comes from* (RISK TOO HIGH) or *Where the edge falls short* (NO EDGE). The checks that decided the verdict come first, the furthest past its benchmark at the top, then any other failed checks, then context such as a losing regime. Each line gives its percentage. |
 | **NOTICE** | The result comes from one synthetic world (seed shown); retest on more seeds for full coverage. |
 
 Every figure sits next to its benchmark. Green means pass, red means fail.
@@ -133,7 +138,7 @@ benchmarks below are the Standard profiles, which you can change (see *Benchmark
 
 | Side | Check | Benchmark |
 |---|---|---|
-| **Risk** | loss per trade | max 2% of deposit |
+| **Risk** | loss per trade | max 2% of the balance when the trade opened |
 | | max drawdown | max 20% |
 | | worst single trade | max 5% |
 | | open risk (positions open together × typical loss) | max 6% |
@@ -142,12 +147,14 @@ benchmarks below are the Standard profiles, which you can change (see *Benchmark
 | | win rate | above the breakeven win rate |
 | | wins to cover 1 loss | average loss ÷ average win; at most what a profit factor of 1.20 allows at this win rate |
 | | expectancy per trade | min +0.10R |
-| | shock damage | at least 5 shocks caught, erasing at most 50% of the profit made outside them |
+| | shock damage | at least 5 shocks caught, erasing at most 50% of the profit made in normal market time |
 
-- **TRADE**: edge passes, and risk passes at the tested size.
-- **FIX SIZING THEN RETEST**: edge passes; risk fails as tested but passes once every trade is rescaled to the
-  profile's loss-per-trade limit (2% on Standard) or half of it. The rescale accounts for the broker's minimum lot size.
-- **DO NOT TRADE**: edge fails or isn't proven, or risk fails even at 1%.
+- **ROBUST**: edge passes, and risk passes at the tested size.
+- **RISK TOO HIGH**: edge passes, but risk fails at the tested size. Every trade is then rescaled to the profile's
+  loss-per-trade limit (2% on Standard) and to half of it, and the first reason line states the result: for example
+  "Risk passes at 1% per trade (lot 0.02)." or "Risk fails even at 1% per trade". The rescale accounts for the
+  broker's minimum lot size.
+- **NO EDGE**: edge fails or isn't proven. This wins over a risk failure: when both fail, the verdict is NO EDGE.
 
 ### Benchmark profiles
 
@@ -169,7 +176,7 @@ retest, because benchmarks are applied at analysis time.
 | Lenient | 20 | 1.05 | +0.02R | 80% | 3 |
 | Custom | EA inputs | | | | |
 
-The FIX SIZING check rescales to the risk profile's loss-per-trade limit and to half of it. Every report names the
+The RISK TOO HIGH rescale uses the risk profile's loss-per-trade limit and to half of it. Every report names the
 profiles it was judged against, and a **Custom** profile is flagged as *user-set*, so a shared report always shows
 when the benchmarks were hand-picked.
 
