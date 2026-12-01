@@ -3,11 +3,14 @@
 
 ![Platform](https://img.shields.io/badge/Platform-MetaTrader%205-blue)
 ![Language](https://img.shields.io/badge/Language-MQL5%20(100%25%20Native)-brightgreen)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![MQL5 Market](https://img.shields.io/badge/MQL5%20Market-Free%20download-orange)](https://www.mql5.com/en/market/product/212740)
 </div>
 
 **SingleWorld Lab** is a MetaTrader 5 toolkit that puts an Expert Advisor through a synthetic market built to break it,
 with **regime changes** and **black swan shocks**, and turns the Strategy Tester result into a one page decision report.
+
+**Free on the MQL5 Market: [SingleWorld Lab Stress Test](https://www.mql5.com/en/market/product/212740)**
 
 It works with **any EA, including paid MQL5 Market EAs you only have as `.ex5`**. No source code is needed, and nothing
 is injected into the EA. The Lab builds the world, tells you exactly how to run the test, reads the tester report and
@@ -77,6 +80,11 @@ followed by turbulent aftermaths and occasional secondary gaps.
 ---
 
 ## Installation
+
+**From the MQL5 Market (recommended):** get **[SingleWorld Lab Stress Test](https://www.mql5.com/en/market/product/212740)** for free. MetaTrader 5
+installs it under **Navigator → Expert Advisors → Market** and keeps it updated.
+
+**From source:**
 
 1. In MetaTrader 5, open **File → Open Data Folder**.
 2. Copy this repository's `MQL5` folder into it, merging with the existing folder. Keep the `Include\SingleWorld`
