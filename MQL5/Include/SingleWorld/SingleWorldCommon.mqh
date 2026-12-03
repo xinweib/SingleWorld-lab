@@ -135,6 +135,20 @@ bool SW_LoadEvents(const string fileName,SWEvent &ev[],string &where)
    return(false);
   }
 
+//--- digits-only string -> ulong (seeds exceed LONG_MAX)
+ulong SW_ParseULong(const string s)
+  {
+   ulong v=0;
+   for(int i=0;i<StringLen(s);i++)
+     {
+      ushort ch=StringGetCharacter(s,i);
+      if(ch<'0' || ch>'9')
+         continue;
+      v=v*10+(ulong)(ch-'0');
+     }
+   return(v);
+  }
+
 //+------------------------------------------------------------------+
 bool SW_WriteText(const string fileName,const string text,const bool common)
   {

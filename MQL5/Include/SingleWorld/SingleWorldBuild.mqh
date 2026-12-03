@@ -337,7 +337,7 @@ bool SW_LoadState(SWBuildResult &r)
       else if(k=="timeframe") r.timeframe=(ENUM_TIMEFRAMES)StringToInteger(v);
       else if(k=="from")      r.worldFrom=(datetime)StringToInteger(v);
       else if(k=="to")        r.worldTo=(datetime)StringToInteger(v);
-      else if(k=="seed")      r.seed=(ulong)StringToInteger(v);
+      else if(k=="seed")      r.seed=SW_ParseULong(v);   // StringToInteger caps seeds above LONG_MAX
       else if(k=="clone")     r.isClone=(StringToInteger(v)!=0);
       else if(k=="bars")      r.worldBars=(int)StringToInteger(v);
       else if(k=="warm")      r.warmBars=(int)StringToInteger(v);
