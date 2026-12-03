@@ -8,7 +8,7 @@
 
 //--- the Lab's own version (not the tested EA's). ONE constant, used by #property version, the dashboard caption,
 //    the report header and the text report. Bump it when a release changes how verdicts are judged.
-#define SW_LAB_VERSION   "1.10"
+#define SW_LAB_VERSION   "1.11"
 #define SW_EVENTS_FILE   "SingleWorld_Events.csv"
 #define SW_VERDICT_FILE  "SingleWorld_Verdict.txt"
 #define SW_OBJ_PREFIX    "SWW_"
