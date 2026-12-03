@@ -44,6 +44,7 @@ input group "=== Diagnostics ==="
 input bool                 InpDrawChartMarkers  = true;                // Draw regime / swan markers on the world chart
 input double               InpOutsizedHitMult   = 2.5;                 // Outsized hit = loss > X * average losing trade
 input int                  InpTargetShockHits   = 10;                  // Coverage target: shocks that should catch the EA in a position
+input double               InpExtraCostPoints   = 0;                   // Extra cost per trade, points (0 = one typical spread)
 input bool                 InpCloneRealData     = false;               // DIAGNOSTIC: build a copy of the REAL data instead
 
 input group "=== Benchmarks (also switchable on the Analyze tab) ==="
@@ -52,9 +53,9 @@ input ENUM_SW_EDGE_PROFILE InpEdgeProfile       = SW_EDGE_STANDARD;    // Edge p
 
 input group "=== Custom risk benchmarks (used when Risk profile = Custom) ==="
 input double               InpCustMaxLossPct    = 2.0;                 // Max loss per trade, % of deposit
-input double               InpCustMaxDrawdownPct= 20.0;                // Max drawdown, %
+input double               InpCustMaxDrawdownPct= 20.0;                // Max drawdown, % (closed and floating)
 input double               InpCustMaxWorstPct   = 5.0;                 // Max worst single trade, % of deposit
-input double               InpCustMaxOpenRiskPct= 6.0;                 // Max open risk (positions x typical loss), %
+input double               InpCustMaxOpenRiskPct= 6.0;                 // Max open risk (all open positions hit their stop), %
 
 input group "=== Custom edge benchmarks (used when Edge profile = Custom) ==="
 input int                  InpCustMinTrades     = 30;                  // Min trades
@@ -110,7 +111,7 @@ int OnInit()
    custom.hits    =InpCustMinShockHits;
    custom.riskName="Custom";
    custom.edgeName="Custom";
-   g_lab.Setup(p,InpOutsizedHitMult,InpTargetShockHits,InpRiskProfile,InpEdgeProfile,custom);
+   g_lab.Setup(p,InpOutsizedHitMult,InpTargetShockHits,InpRiskProfile,InpEdgeProfile,custom,InpExtraCostPoints);
    if(!g_lab.Create(0,"SingleWorld Lab",0,20,20,20+LAB_W,20+LAB_H))
      {
       Print("SingleWorld Lab: could not create the dashboard");

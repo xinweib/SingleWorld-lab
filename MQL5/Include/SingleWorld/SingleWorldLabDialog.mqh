@@ -141,6 +141,7 @@ private:
    CLabel            m_riskLbl,m_edgeLbl;
    CComboBox         m_cRisk,m_cEdge;    // benchmark profiles, applied at analysis time
    SWLimits          m_custom;           // numbers for the Custom profiles (EA inputs)
+   double            m_extraPoints;      // fixed extra cost per trade in points (0 = one typical spread)
    ENUM_SW_RISK_PROFILE m_riskDef;
    ENUM_SW_EDGE_PROFILE m_edgeDef;
    CEdit             m_seedVal;         // read-only but selectable, so Ctrl+C works
@@ -164,11 +165,11 @@ private:
    color             HeadColor(const string head);
 
 public:
-                     CLabDialog(void) : m_page(0),m_ready(false),m_mult(2.5),m_targetHits(10),m_delWorldArmed(false),
+                     CLabDialog(void) : m_page(0),m_ready(false),m_mult(2.5),m_targetHits(10),m_extraPoints(0),m_delWorldArmed(false),
                                         m_delWorldAt(0),m_delArmed(false),m_delArmedAt(0) {}
    void              Setup(const SWBuildParams &def,const double outsizedMult,const int targetHits,
                            const ENUM_SW_RISK_PROFILE riskProfile,const ENUM_SW_EDGE_PROFILE edgeProfile,
-                           const SWLimits &custom)
+                           const SWLimits &custom,const double extraPoints)
      {
       m_def=def;
       m_mult=outsizedMult;
@@ -176,6 +177,7 @@ public:
       m_riskDef=riskProfile;
       m_edgeDef=edgeProfile;
       m_custom=custom;
+      m_extraPoints=MathMax(0.0,extraPoints);
      }
    virtual bool      Create(const long chart,const string name,const int subwin,const int x1,const int y1,const int x2,const int y2);
    virtual bool      OnEvent(const int id,const long &lparam,const double &dparam,const string &sparam);
@@ -700,7 +702,9 @@ void CLabDialog::OnClickAnalyze(void)
 
    SWDeal deals[];
    string where,err,warn,expert;
-   int nd=SW_ReadXlsxDeals(LAB_REPORT_FILE,deals,where,err,warn,expert);
+   SWExtras extras;
+   SW_ExtrasReset(extras);
+   int nd=SW_ReadXlsxDeals(LAB_REPORT_FILE,deals,where,err,warn,expert,extras.eqDD);
    if(nd<=0)
      {
       m_verdict.takeawayHead="ERROR";
@@ -737,7 +741,28 @@ void CLabDialog::OnClickAnalyze(void)
    string source="tester report "+where+" | "+note;
    SWLimits lim;
    CurrentLimits(lim);
-   SingleWorld_EvaluateTradesTo(GetPointer(m_verdict),symbol,source,trades,deposit,m_mult,m_targetHits,expert,lim);
+//--- spread / slippage sensitivity: what a price move is worth, and the spread the tester charged in this world
+   extras.valuePerPrice=SW_ValuePerPrice(deals,symbol);
+   extras.fixedPoints=m_extraPoints;
+   extras.point=SymbolInfoDouble(symbol,SYMBOL_POINT);
+   if(extras.point>0)
+      extras.digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
+   int nt=ArraySize(trades);
+   if(nt>0)
+     {
+      datetime t0=trades[0].openTime,t1=trades[0].closeTime;
+      for(int i=1;i<nt;i++)
+        {
+         if(trades[i].openTime<t0)
+            t0=trades[i].openTime;
+         if(trades[i].closeTime>t1)
+            t1=trades[i].closeTime;
+        }
+      extras.spread=SW_TypicalSpread(symbol,(symbol==st.symbol ? st.timeframe : m_def.timeframe),t0,t1);
+     }
+   if(only=="" && extras.eqDD>=0)
+      warn+=(warn=="" ? "" : " ")+"The report traded several symbols: floating drawdown covers all of them.";
+   SingleWorld_EvaluateTradesTo(GetPointer(m_verdict),symbol,source,trades,deposit,m_mult,m_targetHits,expert,lim,extras);
    if(warn!="")
       m_verdict.AddWarning(warn);
    RefreshSeed();
@@ -1123,8 +1148,15 @@ void CLabDialog::ShowVerdict(void)
                           m_verdict.lim.risk,(m_verdict.riskPassAt[1] ? "PASS" : "FAIL"),
                           m_verdict.lim.risk/2.0,(m_verdict.riskPassAt[2] ? "PASS" : "FAIL"));
    r=PutLine(m_aOut,N,r,rk,(m_verdict.riskPassAt[0] ? LAB_GOOD : LAB_BAD));
-   r=PutLine(m_aOut,N,r,StringFormat("  loss/trade %.1f%% (max %.0f) | drawdown %.1f%% (max %.0f)",m_verdict.rk[0][0],
-             m_verdict.lim.risk,m_verdict.rk[1][0],m_verdict.lim.dd),LAB_INK);
+   r=PutLine(m_aOut,N,r,StringFormat("  loss/trade %s (max %.0f) | closed DD %s (max %.0f)",SW_BalPct(m_verdict.rk[0][0]),
+             m_verdict.lim.risk,SW_BalPct(m_verdict.rk[1][0]),m_verdict.lim.dd),LAB_INK);
+   string fl="  floating DD ";
+   if(m_verdict.eqKnown)
+      fl+=SW_BalPct(m_verdict.rk[4][0]);
+   else
+      fl+="not in report";
+   fl+=StringFormat(" | %d losses in a row",m_verdict.lossStreak);
+   r=PutLine(m_aOut,N,r,fl,LAB_INK);
 //--- 3) edge: lot-size independent
    string ed="EDGE  ";
    bool notProven=false;

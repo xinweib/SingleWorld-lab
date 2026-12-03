@@ -40,9 +40,9 @@ input bool   InpDrawChartMarkers = true;               // Draw regime / swan mar
 //--- DECISION RULES (section 5). Fixed limits: every number in the report is shown next to one of these.
 //    RISK  (changes with lot size): checked as tested, then with every trade rescaled to 2% and 1% risk
 #define SW_LIM_RISK        2.0   // typical loss per trade, % of balance at entry  (max)
-#define SW_LIM_DD         20.0   // max drawdown, % of peak balance                 (max)
+#define SW_LIM_DD         20.0   // closed and floating drawdown, % of the peak     (max)
 #define SW_LIM_WORST       5.0   // worst single trade, % of balance at entry       (max)
-#define SW_LIM_OPEN        6.0   // positions open together x typical loss, %       (max)
+#define SW_LIM_OPEN        6.0   // every open position hits its entry stop, %      (max)
 //    EDGE  (lot size can't change it)
 #define SW_LIM_TRADES       30   // trades needed before anything is judged         (min)
 #define SW_LIM_PF         1.20   // profit factor                                    (min)
@@ -51,6 +51,10 @@ input bool   InpDrawChartMarkers = true;               // Draw regime / swan mar
 //    VERDICTS: edge fails -> NO EDGE (even if risk also fails); edge + risk pass as tested -> ROBUST;
 //              edge passes, risk fails as tested -> RISK TOO HIGH (WHY line 1 says whether it passes rescaled)
 #define SW_EDGE_ROWS          6  // trades, PF, win rate, avg win/avg loss, expectancy, shock damage
+#define SW_RISK_ROWS          5  // typical loss, closed DD, worst trade, open risk, floating DD
+#define SW_SL_NONE         -1.0  // SWTrade.slDist: the entry order had no stop loss
+#define SW_SL_UNKNOWN      -2.0  // SWTrade.slDist: the source has no stop data for this trade
+#define SW_FLOAT_RATIO      1.5  // floating DD this many times the closed DD (and 1+ point above it) gets a WHY line
 
 //--- BENCHMARK PROFILES. The SW_LIM_* values above are the Standard presets; the user picks a profile per side,
 //    or Custom with their own numbers. Applied at analysis time, so changing a profile needs no re-test.
@@ -75,7 +79,7 @@ struct SWLimits
    double            risk;      // typical loss per trade
    double            dd;        // max drawdown
    double            worst;     // worst single trade
-   double            open;      // positions open together x typical loss
+   double            open;      // loss if every open position hit its entry stop at once
    //--- edge
    int               trades;    // min trades
    double            pf;        // min profit factor
@@ -123,6 +127,27 @@ void SW_MakeLimits(const ENUM_SW_RISK_PROFILE rp,const ENUM_SW_EDGE_PROFILE ep,c
    l.shock =MathMax(l.shock,0.0);
    l.hits  =MathMax(l.hits,1);
   }
+
+//--- what the caller knows beyond the trade list: MT5's own equity drawdown, and what a price move and a spread cost
+struct SWExtras
+  {
+   double            eqDD;           // max floating (equity) drawdown in %, from the tester report; < 0 = unknown
+   double            valuePerPrice;  // money per 1.0 of price move per 1.0 lot; 0 = unknown
+   double            spread;         // typical spread of the tested world, in price; 0 = unknown
+   double            fixedPoints;    // user's fixed extra cost per trade in points; 0 = use one typical spread
+   double            point;          // symbol point; 0 = unknown
+   int               digits;         // symbol digits
+  };
+void SW_ExtrasReset(SWExtras &x)
+  {
+   x.eqDD=-1.0;
+   x.valuePerPrice=0.0;
+   x.spread=0.0;
+   x.fixedPoints=0.0;
+   x.point=0.0;
+   x.digits=5;
+  }
+
 #define SW_V_ROBUST "ROBUST"         // edge and risk pass as tested
 #define SW_V_RISK   "RISK TOO HIGH"  // edge passes, risk fails as tested (passes rescaled, or not: see WHY line 1)
 #define SW_V_NOEDGE "NO EDGE"        // edge fails or isn't proven; wins over a risk failure
@@ -141,6 +166,7 @@ struct SWTrade
    int               ep;         // black swan episode index (exposed during window) or -1
    bool              stacked;    // overlapped another position inside a swan window
    double            balOpen;    // closed balance when the position opened (set by the evaluator)
+   double            slDist;     // entry price to the entry order's stop, in price; or SW_SL_NONE / SW_SL_UNKNOWN
   };
 
 struct SWStats
@@ -226,6 +252,21 @@ string SW_WinsToCover(const double ratio)
    return(DoubleToString(1.0/ratio,2));
   }
 string SW_Pct(const double v)                   { return(DoubleToString(v,1)+"%"); }
+//--- % of balance: 1 decimal, 2 below 1%, "<0.01%" when tiny, so a small real loss never reads as 0.0%
+string SW_BalPct(const double v)
+  {
+   double a=MathAbs(v);
+   if(a>0 && a<0.005)
+      return("<0.01%");
+   return(DoubleToString(v,(a>0 && a<1.0 ? 2 : 1))+"%");
+  }
+//--- one risk-table value as text: open risk (row 3) has no number when trades were opened without a stop
+string SW_RiskText(const int row,const double v,const int noStop)
+  {
+   if(row==3 && noStop>0)
+      return(StringFormat("unlimited, %d %s no stop loss",noStop,(noStop==1 ? "trade had" : "trades had")));
+   return(SW_BalPct(v));
+  }
 void   SW_StatsAdd(SWStats &s,const double p)
   {
    s.trades++;
@@ -255,6 +296,8 @@ void SW_InitTrade(SWTrade &t,const ulong id)
    t.seg=-1;
    t.ep=-1;
    t.stacked=false;
+   t.balOpen=0;
+   t.slDist=SW_SL_UNKNOWN;
   }
 
 //+------------------------------------------------------------------+
@@ -437,10 +480,19 @@ public:
    SWLimits          lim;              // the benchmarks this verdict was judged against (profile names included)
    bool              edgePass;
    bool              riskPass;         // at the tested size
-   //--- risk table: rows 0 typical loss %, 1 max DD %, 2 worst trade %, 3 open risk %;
+   //--- risk table: rows 0 typical loss %, 1 closed max DD %, 2 worst trade %, 3 open risk %, 4 floating max DD %;
    //    columns 0 as tested, 1 rescaled to 2% risk, 2 rescaled to 1% risk
-   double            rk[4][3];
-   bool              rkPass[4][3];
+   double            rk[SW_RISK_ROWS][3];
+   bool              rkPass[SW_RISK_ROWS][3];
+   bool              eqKnown;          // the report had a floating drawdown (if not, row 4 is 0 and was not judged)
+   bool              slKnown;          // the report had stop losses (if not, row 3 is 0 and was not judged)
+   int               noStop;           // trades opened without a stop loss: open risk has no limit, so it fails
+   int               lossStreak;       // most losing trades in a row (information only, no benchmark)
+   //--- extra-cost (spread/slippage) line: an estimate, never part of the verdict
+   string            frName;
+   string            frValue;
+   string            frLimit;
+   int               frState;          // 1 edge survives, 0 edge gone, -1 not measurable
    bool              riskPassAt[3];
    double            lotAt[3];         // typical lot at each sizing
    double            depNeeded[3];     // deposit needed when that lot is below the minimum lot
@@ -493,7 +545,15 @@ public:
       decisionWhy="";
       edgePass=false;
       riskPass=false;
-      for(int i=0;i<4;i++)
+      eqKnown=false;
+      slKnown=false;
+      noStop=0;
+      lossStreak=0;
+      frName="";
+      frValue="";
+      frLimit="";
+      frState=-1;
+      for(int i=0;i<SW_RISK_ROWS;i++)
          for(int j=0;j<3;j++)
            {
             rk[i][j]=0;
@@ -659,6 +719,8 @@ private:
                                  double &peakBal,double &troughBal);
    string            m_expert;         // EA name from the report
    SWLimits          m_lim;            // benchmarks (risk + edge profile)
+   SWExtras          m_x;              // floating drawdown and cost data (unknown unless SetExtras was called)
+   string            PriceText(const double v) { return(DoubleToString(v,m_x.digits)); }
    string            Join(const string &arr[],const string sep);
    bool              HasOut(void) { return(CheckPointer(m_out)!=POINTER_INVALID); }
 public:
@@ -666,11 +728,13 @@ public:
      {
       SWLimits none;
       SW_MakeLimits(SW_RISK_STANDARD,SW_EDGE_STANDARD,none,m_lim);
+      SW_ExtrasReset(m_x);
      }
    void              SetOutput(CSWVerdict *v) { m_out=v; }
    void              SetTargetHits(const int n) { m_targetHits=MathMax(1,n); }
    void              SetExpert(const string name) { m_expert=name; }
    void              SetLimits(const SWLimits &l) { m_lim=l; }
+   void              SetExtras(const SWExtras &x) { m_x=x; }
    //--- trades supplied by the caller (tester report parser, history collector, ...)
    bool              EvaluateTrades(const string symbol,const string source,const SWTrade &trades[],
                                     const double deposit,const double mult,string &full,string &brief);
@@ -1709,6 +1773,57 @@ string CSingleWorldEvaluator::SectionDecision(void)
         }
      }
 
+//--- OPEN RISK: the most that would have been lost if every open position hit its entry stop at the same moment, in %
+//    of the balance then. The old figure (positions x typical CLOSED loss) never looked at stops, so an EA that
+//    trails its stops or holds losers without one looked safe. Trailed stops are not in the report: upper estimate.
+   double slMoney[];
+   long   okeys[];
+   ArrayResize(slMoney,n);
+   ArrayResize(okeys,n);
+   int noStop=0,nStop=0;
+   for(int i=0;i<n;i++)
+     {
+      okeys[i]=((long)m_tr[i].openTime<<20)|(long)(i&0xFFFFF);
+      slMoney[i]=0;
+      if(m_tr[i].slDist>=0)
+        {
+         slMoney[i]=m_tr[i].slDist*m_x.valuePerPrice*m_tr[i].volume;
+         nStop++;
+        }
+      else
+         if(m_tr[i].slDist>-1.5)          // SW_SL_NONE (SW_SL_UNKNOWN is lower)
+            noStop++;
+     }
+   ArraySort(okeys);
+   bool     slKnown=(noStop>0 || (nStop>0 && m_x.valuePerPrice>0));
+   double   openPct=0,slSum=0;
+   int      openCnt=0,slOpen=0;
+   datetime openAt=0;
+   int      ia=0,ib=0;
+   while(ia<n)
+     {
+      int io=(int)(okeys[ia]&0xFFFFF);
+      if(ib<n && m_tr[ord[ib]].closeTime<=m_tr[io].openTime)
+        {
+         slSum-=slMoney[ord[ib]];
+         slOpen--;
+         ib++;
+        }
+      else
+        {
+         slSum+=slMoney[io];
+         slOpen++;
+         ia++;
+         double p=(m_tr[io].balOpen>0 ? 100.0*slSum/m_tr[io].balOpen : 100.0);
+         if(p>openPct)
+           {
+            openPct=p;
+            openCnt=slOpen;
+            openAt=m_tr[io].openTime;
+           }
+        }
+     }
+
 //--- every RISK figure is in % of the balance the trade was OPENED with (the base drawdown uses too),
 //    never of the starting deposit: a compounding EA would otherwise look ever riskier as it grows
    double lossPct[];
@@ -1740,8 +1855,9 @@ string CSingleWorldEvaluator::SectionDecision(void)
    target[0]=risk0;
    target[1]=m_lim.risk;
    target[2]=m_lim.risk/2.0;
-   double f[3],rk[4][3],lotAt[3],dep[3];
-   bool   rkPass[4][3],passAt[3],tradable[3];
+   double f[3],rk[SW_RISK_ROWS][3],lotAt[3],dep[3];
+   bool   rkPass[SW_RISK_ROWS][3],passAt[3],tradable[3];
+   bool   eqKnown=(m_x.eqDD>=0);
    datetime pkT=0,trT=0;
    double ddMoney0=0,pkBal=m_deposit,trBal=m_deposit;
    for(int c=0;c<3;c++)
@@ -1761,17 +1877,31 @@ string CSingleWorldEvaluator::SectionDecision(void)
       rk[0][c]=risk0*f[c];
       rk[1][c]=ddPct;
       rk[2][c]=worstPct0*f[c];
-      rk[3][c]=maxOpen*risk0*f[c];
+      rk[3][c]=(slKnown ? openPct*f[c] : 0.0);
+      //--- floating drawdown: MT5 reports only the maximum as tested, so rescaled columns are an estimate that
+      //    shrinks it like the closed drawdown (or like the lot when there is no closed drawdown)
+      rk[4][c]=0;
+      if(eqKnown)
+        {
+         rk[4][c]=m_x.eqDD;
+         if(c>0)
+            rk[4][c]=MathMin(m_x.eqDD,(rk[1][0]>0 ? m_x.eqDD*rk[1][c]/rk[1][0] : m_x.eqDD*f[c]));
+        }
       rkPass[0][c]=(rk[0][c]<=m_lim.risk+1e-6);
       rkPass[1][c]=(rk[1][c]<=m_lim.dd);
       rkPass[2][c]=(rk[2][c]<=m_lim.worst);
-      rkPass[3][c]=(rk[3][c]<=m_lim.open);
-      passAt[c]=(rkPass[0][c] && rkPass[1][c] && rkPass[2][c] && rkPass[3][c]);
+      rkPass[3][c]=(!slKnown || (noStop==0 && rk[3][c]<=m_lim.open));   // no stop data = not judged
+      rkPass[4][c]=(!eqKnown || rk[4][c]<=m_lim.dd);     // unknown = not judged
+      passAt[c]=(rkPass[0][c] && rkPass[1][c] && rkPass[2][c] && rkPass[3][c] && rkPass[4][c]);
       lotAt[c]=lotNow*f[c];
       double rounded=MathFloor(lotAt[c]/lotStep+1e-9)*lotStep;
       tradable[c]=(c==0 || rounded>=minLot-1e-9);
       dep[c]=(tradable[c] || lotAt[c]<=0 ? m_deposit : m_deposit*minLot/lotAt[c]);
      }
+//--- longest losing streak over the whole test: information only (a normal streak depends on win rate and trades)
+   double streakMoney=0;
+   int    streak=MaxLossStreak(ord,streakMoney);
+
 //--- RISK badge (sizing only counts if the resized lot is actually tradable)
    string badge;
    int    badgeState;
@@ -1869,6 +1999,43 @@ string CSingleWorldEvaluator::SectionDecision(void)
                                   SW_WinsToCover(rStar),pctCut,SW_Num(avgLoss),SW_Num(tgtLoss),
                                   pctRaise,SW_Num(avgWin),SW_Num(tgtWin));
 
+//--- EXTRA COST (spread / slippage): the same trades, each charged an extra round-trip cost = price x lot x money per
+//    price move. 1R stays the tested typical loss, so the drop isn't hidden. An estimate and never part of the
+//    verdict: a wider spread could also change which trades open or stop out, which only a re-test shows.
+   bool   frFixed=(m_x.fixedPoints>0 && m_x.point>0);
+   double frStep =(frFixed ? m_x.fixedPoints*m_x.point : m_x.spread);
+   double frPct=0;                                     // all trades together: % of balance per 1.0 of extra price
+   for(int i=0;i<n;i++)
+      if(m_tr[i].balOpen>0)
+         frPct+=100.0*m_x.valuePerPrice*m_tr[i].volume/m_tr[i].balOpen;
+   double frBreak=(frPct>0 ? pctSum/frPct : 0.0);      // extra price per trade at which expectancy is 0
+   bool   frHave =(frPct>0 && frStep>0 && risk0>0);
+   double frExp  =(frHave ? expR-frStep*frPct/n/risk0 : 0.0);
+   string frWhat =(frFixed ? StringFormat("+%g points",m_x.fixedPoints) : "2x spread");
+   string frName ="Edge at "+frWhat;
+   string frValue="n/a";
+   string frLimit="not measurable";
+   int    frState=-1;
+   if(frHave)
+     {
+      frValue=StringFormat("%+.2fR",frExp);
+      frState=(frExp>0 ? 1 : 0);
+      if(pctSum<=0)
+         frLimit="no edge as tested";
+      else
+         if(frFixed)
+            frLimit=StringFormat("gone at +%.0f points",frBreak/m_x.point);
+         else
+            frLimit=StringFormat("gone at %.1fx spread",1.0+frBreak/m_x.spread);
+     }
+   else
+      if(frPct>0 && pctSum>0)
+        {
+         frName="Breakeven extra cost";
+         frValue=PriceText(frBreak);
+         frLimit=(frStep>0 ? "price, per trade" : "no spread data");
+        }
+
 //--- shocks: trades caught, share closed in profit / in loss, with the amounts
    string shockLine;
    if(ne==0)
@@ -1882,14 +2049,15 @@ string CSingleWorldEvaluator::SectionDecision(void)
                                 100.0*m_swanLosses/m_swanTrades,SW_Money(-m_swanGrossLoss),SW_Money(m_swanNet));
 
 //--- the decision (one rule fires)
-   string riskNames[4]={"loss per trade","max drawdown","worst trade","open risk"};
-   double riskLim[4];
+   string riskNames[SW_RISK_ROWS]={"loss per trade","closed drawdown","worst trade","open risk","floating drawdown"};
+   double riskLim[SW_RISK_ROWS];
    riskLim[0]=m_lim.risk;
    riskLim[1]=m_lim.dd;
    riskLim[2]=m_lim.worst;
    riskLim[3]=m_lim.open;
+   riskLim[4]=m_lim.dd;
    int firstRiskFail=-1;
-   for(int r=0;r<4;r++)
+   for(int r=0;r<SW_RISK_ROWS;r++)
       if(!rkPass[r][0])
         { firstRiskFail=r; break; }
    int fixAt=(passAt[1] ? 1 : (passAt[2] ? 2 : -1));
@@ -1911,25 +2079,26 @@ string CSingleWorldEvaluator::SectionDecision(void)
       if(passAt[0])
         {
          decision=SW_V_ROBUST;
-         why=StringFormat("Edge and risk both pass at the tested size (%.1f%% risk per trade).",risk0);
+         why=StringFormat("Edge and risk both pass at the tested size (%s risk per trade).",SW_BalPct(risk0));
         }
       else
          if(fixAt>0)
            {
             decision=SW_V_RISK;     // risk passes once rescaled
-            why=StringFormat("Edge passes, but %s is %.1f%% (limit %.0f%%) as tested; at %.1f%% risk per trade every "
-                             "risk limit passes.",riskNames[firstRiskFail],rk[firstRiskFail][0],riskLim[firstRiskFail],
+            why=StringFormat("Edge passes, but %s is %s (limit %.0f%%) as tested; at %.1f%% risk per trade every "
+                             "risk limit passes.",riskNames[firstRiskFail],
+                             SW_RiskText(firstRiskFail,rk[firstRiskFail][0],noStop),riskLim[firstRiskFail],
                              target[fixAt]);
            }
          else
            {
             decision=SW_V_RISK;     // risk fails even rescaled (same label; WHY line 1 says which)
             int r2=0;
-            for(int r=0;r<4;r++)
+            for(int r=0;r<SW_RISK_ROWS;r++)
                if(!rkPass[r][2])
                  { r2=r; break; }
-            why=StringFormat("Risk can't be sized away: even at %.1f%% per trade, %s is %.1f%% (limit %.0f%%).",
-                             target[2],riskNames[r2],rk[r2][2],riskLim[r2]);
+            why=StringFormat("Risk can't be sized away: even at %.1f%% per trade, %s is %s (limit %.0f%%).",
+                             target[2],riskNames[r2],SW_RiskText(r2,rk[r2][2],noStop),riskLim[r2]);
            }
 
 //--- WHY. Order: (A) the lines that caused the verdict, (B) other failed checks, (C) context. A and B are sorted by
@@ -1967,34 +2136,53 @@ string CSingleWorldEvaluator::SectionDecision(void)
          else
            {
             int r2=0;
-            for(int r=0;r<4;r++)
+            for(int r=0;r<SW_RISK_ROWS;r++)
                if(!rkPass[r][2])
                  { r2=r; break; }
-            line1=StringFormat("Risk fails even at %g%% per trade: %s is %.1f%% (limit %.0f%%).",target[2],
-                               riskNames[r2],rk[r2][2],riskLim[r2]);
+            line1=StringFormat("Risk fails even at %g%% per trade: %s is %s (limit %.0f%%).",target[2],
+                               riskNames[r2],SW_RiskText(r2,rk[r2][2],noStop),riskLim[r2]);
            }
       nr=SW_AddReason(rsn,rgrp,rsev,line1,-1,0);
      }
 
 //--- failed RISK checks
    if(!rkPass[0][0])
-      nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("A typical losing trade costs %.1f%% of the balance (limit %.0f%%), "
-                      "across %d losing trades.",risk0,m_lim.risk,nLoss),gRisk,SW_SevMax(rk[0][0],m_lim.risk));
+      nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("A typical losing trade costs %s of the balance (limit %.0f%%), "
+                      "across %d losing trades.",SW_BalPct(risk0),m_lim.risk,nLoss),gRisk,SW_SevMax(rk[0][0],m_lim.risk));
+//    closed and floating drawdown share one line when closed fails, so one problem doesn't fill two of the four lines
    if(!rkPass[1][0])
-      nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("Max drawdown %.1f%% (limit %.0f%%), %s to %s.",rk[1][0],m_lim.dd,
-                      TimeToString(pkT,TIME_DATE),TimeToString(trT,TIME_DATE)),gRisk,SW_SevMax(rk[1][0],m_lim.dd));
+     {
+      string ddTxt="Closed drawdown "+SW_BalPct(rk[1][0]);
+      if(eqKnown)
+         ddTxt+=", floating "+SW_BalPct(rk[4][0]);
+      ddTxt+=StringFormat(" (limit %.0f%%), %s to %s on closed trades.",m_lim.dd,TimeToString(pkT,TIME_DATE),
+                          TimeToString(trT,TIME_DATE));
+      nr=SW_AddReason(rsn,rgrp,rsev,ddTxt,gRisk,SW_SevMax(MathMax(rk[1][0],rk[4][0]),m_lim.dd));
+     }
+   else
+      if(!rkPass[4][0])
+         nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("Floating drawdown %s (limit %.0f%%); on closed trades alone "
+                         "it is %s.",SW_BalPct(rk[4][0]),m_lim.dd,SW_BalPct(rk[1][0])),gRisk,SW_SevMax(rk[4][0],m_lim.dd));
    if(!rkPass[2][0])
-      nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("Worst trade lost %.1f%% of the balance it was opened with (limit "
-                      "%.0f%%).",rk[2][0],m_lim.worst),gRisk,SW_SevMax(rk[2][0],m_lim.worst));
+      nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("Worst trade lost %s of the balance it was opened with (limit "
+                      "%.0f%%).",SW_BalPct(rk[2][0]),m_lim.worst),gRisk,SW_SevMax(rk[2][0],m_lim.worst));
    if(!rkPass[3][0])
-      nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("Up to %d positions open together = %.1f%% at risk (limit %.0f%%).",
-                      maxOpen,rk[3][0],m_lim.open),gRisk,SW_SevMax(rk[3][0],m_lim.open));
+     {
+      if(noStop>0)
+         nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("%d of %d trades were opened without a stop loss, so the open risk "
+                         "has no limit (max %.0f%%).",noStop,n,m_lim.open),gRisk,SW_SEV_WORST);
+      else
+         nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("Open risk %s (limit %.0f%%): the loss if all %d open %s had hit "
+                         "the entry stop on %s.",SW_BalPct(rk[3][0]),m_lim.open,openCnt,
+                         (openCnt==1 ? "position" : "positions"),TimeToString(openAt,TIME_DATE)),gRisk,
+                         SW_SevMax(rk[3][0],m_lim.open));
+     }
 
 //--- failed (or unproven) EDGE checks, one line each
-   string shockTxt=StringFormat("Shocks cost %.1f%% of the balance. The EA held positions during %d of the %d %s "
-                                "(%d %s). In normal market time the EA made %+.1f%%.",MathMax(0.0,-shockPct),m_swanHits,
+   string shockTxt=StringFormat("Shocks cost %s of the balance. The EA held positions during %d of the %d %s "
+                                "(%d %s). In normal market time the EA made %s.",SW_BalPct(MathMax(0.0,-shockPct)),m_swanHits,
                                 ne,(ne==1 ? "shock" : "shocks"),m_swanTrades,(m_swanTrades==1 ? "trade" : "trades"),
-                                outsidePct);
+                                (outsidePct>0 ? "+" : "")+SW_BalPct(outsidePct));
    if(edState[0]!=1)
       nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("Only %d trades (min %d), too few to judge the edge.",n,
                       m_lim.trades),gEdge,SW_SevMin(n,m_lim.trades));
@@ -2019,6 +2207,26 @@ string CSingleWorldEvaluator::SectionDecision(void)
       if(edState[5]==0)
          nr=SW_AddReason(rsn,rgrp,rsev,shockTxt,gEdge,(erasedAll ? SW_SEV_WORST : SW_SevMax(erase,m_lim.shock)));
 
+//--- context: an edge that extra costs would wipe out comes first (it has no % figure to sort by)
+   if(frHave && expR>0 && frState==0)
+      nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("The edge is gone at %s: estimated expectancy falls from %+.2fR to "
+                      "%+.2fR per trade.",frWhat,expR,frExp),2,SW_SEV_WORST);
+//--- context: drawdown the closed trades don't show, when neither drawdown failed its check
+   if(eqKnown && rkPass[1][0] && rkPass[4][0] && rk[4][0]>=SW_FLOAT_RATIO*rk[1][0] && rk[4][0]-rk[1][0]>=1.0)
+     {
+      string flTxt;
+      if(rk[1][0]<0.1)
+         flTxt=StringFormat("Floating drawdown reached %s, while closed trades show almost none.",SW_BalPct(rk[4][0]));
+      else
+         flTxt=StringFormat("Floating drawdown %s is %.1fx the closed drawdown (%s): closed trades don't show "
+                            "all of the risk.",SW_BalPct(rk[4][0]),rk[4][0]/rk[1][0],SW_BalPct(rk[1][0]));
+      nr=SW_AddReason(rsn,rgrp,rsev,flTxt,2,rk[4][0]);
+     }
+   if(!eqKnown)
+      nr=SW_AddReason(rsn,rgrp,rsev,"Floating drawdown is not in the tester report, so only closed drawdown was judged.",
+                      2,0);
+   if(!slKnown)
+      nr=SW_AddReason(rsn,rgrp,rsev,"Stop losses are not in the tester report, so open risk was not judged.",2,0);
 //--- context: shock losses that did not fail a check, losing regimes (sorted by the size of their %)
    if(cost>0 && ne>0 && edState[5]==1)
       nr=SW_AddReason(rsn,rgrp,rsev,shockTxt,2,MathAbs(shockPct));
@@ -2029,8 +2237,8 @@ string CSingleWorldEvaluator::SectionDecision(void)
          for(int i=0;i<n;i++)
             if(m_tr[i].seg>=0 && m_tr[i].seg<ArraySize(m_seg) && m_ev[m_seg[m_tr[i].seg]].regimeLabel==m_typeName[t])
                typePct+=PnlPct(i);
-         nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("Loses in %s: %.1f%% of the balance over %d trades.",
-                         m_typeName[t],typePct,m_typeTrades[t]),2,MathAbs(typePct));
+         nr=SW_AddReason(rsn,rgrp,rsev,StringFormat("Loses in %s: %s of the balance over %d trades.",
+                         m_typeName[t],SW_BalPct(typePct),m_typeTrades[t]),2,MathAbs(typePct));
         }
 
 //--- ROBUST with nothing to add: one neutral line, no invented conclusions
@@ -2064,10 +2272,34 @@ string CSingleWorldEvaluator::SectionDecision(void)
 //--- text report
    Add(StringFormat("  Benchmarks: risk profile %s, edge profile %s.",m_lim.riskName,m_lim.edgeName));
    Add(StringFormat("  RISK (as tested | rescaled to %.1f%% | rescaled to %.1f%%):",target[1],target[2]));
-   for(int r=0;r<4;r++)
-      Add(StringFormat("    %-14s %6.1f%% %s | %6.1f%% %s | %6.1f%% %s   limit %.0f%%",riskNames[r],
-                       rk[r][0],(rkPass[r][0] ? "pass" : "FAIL"),rk[r][1],(rkPass[r][1] ? "pass" : "FAIL"),
-                       rk[r][2],(rkPass[r][2] ? "pass" : "FAIL"),riskLim[r]));
+   for(int r=0;r<SW_RISK_ROWS;r++)
+     {
+      if(r==4 && !eqKnown)
+        {
+         Add("    floating drawdown: not in the tester report, not judged");
+         continue;
+        }
+      if(r==3 && !slKnown)
+        {
+         Add("    open risk: no stop losses in the tester report, not judged");
+         continue;
+        }
+      if(r==3 && noStop>0)
+        {
+         Add(StringFormat("    open risk         FAIL: %d of %d trades were opened without a stop loss, so it has no "
+                          "limit (max %.0f%%)",noStop,n,m_lim.open));
+         continue;
+        }
+      Add(StringFormat("    %-17s %7s %s | %7s %s | %7s %s   limit %.0f%%%s",riskNames[r],
+                       SW_BalPct(rk[r][0]),(rkPass[r][0] ? "pass" : "FAIL"),SW_BalPct(rk[r][1]),(rkPass[r][1] ? "pass" : "FAIL"),
+                       SW_BalPct(rk[r][2]),(rkPass[r][2] ? "pass" : "FAIL"),riskLim[r],(r==4 ? "  (rescaled = estimate)" : "")));
+     }
+   if(slKnown && noStop==0)
+      Add(StringFormat("    Open risk = every open position hits its entry stop at once; highest on %s with %d open "
+                       "(most open at any time: %d). Trailed stops are not in the report.",
+                       TimeToString(openAt,TIME_DATE|TIME_MINUTES),openCnt,maxOpen));
+   Add(StringFormat("    Longest losing streak: %d trades in a row, %s together (no limit, information only)",streak,
+                    SW_Money(-streakMoney)));
    Add(StringFormat("    lot %.2f as tested -> %.4f at %.1f%% (%s) | %.4f at %.1f%% (%s); min lot %.2f, step %.2f",lotNow,
                     lotAt[1],target[1],(tradable[1] ? "tradable" : StringFormat("needs deposit >= %.0f",MathCeil(dep[1]))),
                     lotAt[2],target[2],(tradable[2] ? "tradable" : StringFormat("needs deposit >= %.0f",MathCeil(dep[2]))),
@@ -2079,6 +2311,48 @@ string CSingleWorldEvaluator::SectionDecision(void)
                        (edState[i]==1 ? "pass" : (edState[i]==0 ? "FAIL" : "NOT TESTED"))));
    if(!edgePass && !edgeNotProven)
       Add("    "+edgeAction);
+   Add("  EXTRA COST PER TRADE (estimate on the same trades, not part of the verdict):");
+   if(frPct<=0)
+      Add("    not measurable from this report");
+   else
+     {
+      if(frHave)
+        {
+         double frMul[4];
+         frMul[0]=0.0;
+         frMul[1]=0.5;
+         frMul[2]=1.0;
+         frMul[3]=2.0;
+         for(int k=0;k<4;k++)
+           {
+            double extra=frMul[k]*frStep;
+            double gw=0,gl=0;
+            for(int i=0;i<n;i++)
+              {
+               double p=m_tr[i].pnl-extra*m_x.valuePerPrice*m_tr[i].volume;
+               if(p>0)
+                  gw+=p;
+               else
+                  gl-=p;
+              }
+            string lab=(frFixed ? StringFormat("+%g points",frMul[k]*m_x.fixedPoints) :
+                        StringFormat("%.1fx spread",1.0+frMul[k]));
+            Add(StringFormat("    %-14s extra %-10s expectancy %+.2fR   profit factor %.2f",lab,PriceText(extra),
+                             expR-extra*frPct/n/risk0,(gl>0 ? gw/gl : (gw>0 ? 99.0 : 0.0))));
+           }
+        }
+      if(pctSum>0)
+        {
+         string beTxt="    Breakeven at an extra "+PriceText(frBreak)+" (price) per trade";
+         if(m_x.spread>0)
+            beTxt+=StringFormat(", %.1fx the typical spread of ",1.0+frBreak/m_x.spread)+PriceText(m_x.spread)+" in total";
+         else
+            beTxt+="; the world has no spread data";
+         Add(beTxt+".");
+        }
+      else
+         Add("    There is no edge as tested, so there is no breakeven cost.");
+     }
    Add("  "+shockLine);
    Add("  "+SW_WhyHeading(decision)+":");
    for(int i=0;i<MathMin(nr,4);i++)
@@ -2095,7 +2369,15 @@ string CSingleWorldEvaluator::SectionDecision(void)
       m_out.takeawayHead=decision;
       m_out.edgePass=edgePass;
       m_out.riskPass=passAt[0];
-      for(int r=0;r<4;r++)
+      m_out.eqKnown=eqKnown;
+      m_out.slKnown=slKnown;
+      m_out.noStop=noStop;
+      m_out.lossStreak=streak;
+      m_out.frName=frName;
+      m_out.frValue=frValue;
+      m_out.frLimit=frLimit;
+      m_out.frState=frState;
+      for(int r=0;r<SW_RISK_ROWS;r++)
          for(int c=0;c<3;c++)
            {
             m_out.rk[r][c]=rk[r][c];
@@ -2305,13 +2587,14 @@ string SingleWorld_EvaluateTrades(const string symbol,const string source,const 
 //--- dashboard variant: fills `out`, prints to the Experts log, writes the verdict file, no Comment()
 string SingleWorld_EvaluateTradesTo(CSWVerdict *out,const string symbol,const string source,const SWTrade &trades[],
                                     const double deposit,const double outsizedMult,const int targetHits,
-                                    const string expert,const SWLimits &lim)
+                                    const string expert,const SWLimits &lim,const SWExtras &extras)
   {
    CSingleWorldEvaluator ev;
    ev.SetOutput(out);
    ev.SetTargetHits(targetHits);
    ev.SetExpert(expert);
    ev.SetLimits(lim);
+   ev.SetExtras(extras);
    string full="",brief="";
    ev.EvaluateTrades(symbol,source,trades,deposit,outsizedMult,full,brief);
    SW_PublishVerdict(full,brief,false);

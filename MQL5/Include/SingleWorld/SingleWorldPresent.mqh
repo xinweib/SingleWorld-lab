@@ -2,7 +2,7 @@
 //|                                           SingleWorldPresent.mqh |
 //|  One-page decision report.                                       |
 //|                                                                  |
-//|  Drawn on a fixed 1280x830 master canvas (also what is saved as  |
+//|  Drawn on a fixed 1280x854 master canvas (also what is saved as  |
 //|  MQL5\Files\SingleWorld_Report.bmp). The chart shows a copy      |
 //|  box-scaled down to fit the report window, so nothing is clipped |
 //|  when the window is smaller; Refit() rescales after a resize.    |
@@ -22,7 +22,7 @@
 #include "SingleWorldEvaluator.mqh"
 
 #define RV_W          1280
-#define RV_H          830
+#define RV_H          854
 #define RV_M          28
 #define RV_IMAGE_FILE "SingleWorld_Report.bmp"
 #define RV_OBJ        "SWREPORT_Page"
@@ -318,17 +318,32 @@ void CSWReportView::DrawRisk(CSWVerdict *v,const int x1,const int y1,const int x
    int cVal=x1+330;
    PanelHead(x1,y1,x2,y2,"RISK","Depends on lot size.",(v.riskPassAt[0] ? "PASS" : "FAIL"),
              (v.riskPassAt[0] ? RV_PASS : RV_FAIL),"AS TESTED",cVal);
-   string name[4]={"Loss per trade","Max drawdown","Worst trade","Open risk"};
-   double lim[4];
+   string name[SW_RISK_ROWS]={"Loss per trade","Closed drawdown","Worst trade","Open risk","Floating drawdown"};
+   double lim[SW_RISK_ROWS];
    lim[0]=v.lim.risk;
    lim[1]=v.lim.dd;
    lim[2]=v.lim.worst;
    lim[3]=v.lim.open;
+   lim[4]=v.lim.dd;
+   int order[SW_RISK_ROWS]={0,1,4,2,3};      // floating drawdown right under the closed one
    int top=y1+RV_PANEL_TOP;
-   int rowH=MathMin(RV_ROW_MAX,(y2-RV_PANEL_FOOT-top)/4);
-   for(int r=0;r<4;r++)
-      PanelRow(x1,x2,top+r*rowH,rowH,cVal,name[r],StringFormat("%.1f%%",v.rk[r][0]),
-               (v.rkPass[r][0] ? RV_PASS : RV_FAIL),StringFormat("max %.0f%%",lim[r]),(r==3));
+   int rowH=MathMin(RV_ROW_MAX,(y2-RV_PANEL_FOOT-top)/(SW_RISK_ROWS+1));
+   for(int i=0;i<SW_RISK_ROWS;i++)
+     {
+      int    r=order[i];
+      bool   unknown=((r==4 && !v.eqKnown) || (r==3 && !v.slKnown));
+      string val=(unknown ? "not in report" : SW_BalPct(v.rk[r][0]));
+      string bench=StringFormat("max %.0f%%",lim[r]);
+      if(r==3 && v.noStop>0)                 // no stop = no limit to the loss: say on how many trades
+        {
+         val="no stop loss";
+         bench=StringFormat("on %d of %d trades",v.noStop,v.trades);
+        }
+      color  vc=(unknown ? RV_GREY : (v.rkPass[r][0] ? RV_PASS : RV_FAIL));
+      PanelRow(x1,x2,top+i*rowH,rowH,cVal,name[r],val,vc,bench,false);
+     }
+//--- information only: neutral colour, because green means a benchmark was passed
+   PanelRow(x1,x2,top+SW_RISK_ROWS*rowH,rowH,cVal,"Losses in a row",IntegerToString(v.lossStreak),RV_INK,"no limit",true);
    PanelBench(x1,x2,y2,v.lim.riskName,"risk");
   }
 
@@ -348,15 +363,18 @@ void CSWReportView::DrawEdge(CSWVerdict *v,const int x1,const int y1,const int x
 //--- the edge note (what the payoff would have to become) gets 2 lines under the rows when the edge failed
    int noteH=(v.edgeAction!="" ? 2*12+6 : 0);
    int top=y1+RV_PANEL_TOP;
-   int rowH=MathMin(RV_ROW_MAX,(y2-RV_PANEL_FOOT-noteH-top)/SW_EDGE_ROWS);
+   int rowH=MathMin(RV_ROW_MAX,(y2-RV_PANEL_FOOT-noteH-top)/(SW_EDGE_ROWS+1));
    for(int i=0;i<SW_EDGE_ROWS;i++)
      {
       color vc=(v.edState[i]==1 ? RV_PASS : (v.edState[i]==0 ? RV_FAIL : RV_GREY));
-      PanelRow(x1,x2,top+i*rowH,rowH,cVal,v.edName[i],v.edValue[i],vc,v.edLimit[i],(i==SW_EDGE_ROWS-1));
+      PanelRow(x1,x2,top+i*rowH,rowH,cVal,v.edName[i],v.edValue[i],vc,v.edLimit[i],false);
      }
+//--- extra cost: an estimate outside the verdict, so never green or red (amber = the edge would be gone)
+   PanelRow(x1,x2,top+SW_EDGE_ROWS*rowH,rowH,cVal,v.frName,v.frValue,
+            (v.frState==0 ? RV_AMBER : (v.frValue=="n/a" ? RV_GREY : RV_INK)),v.frLimit,true);
    if(v.edgeAction!="")
      {
-      int ny=top+SW_EDGE_ROWS*rowH+5;
+      int ny=top+(SW_EDGE_ROWS+1)*rowH+5;
       m_c.Line(x1+14,ny-3,x2-14,ny-3,A(RV_LINE));
       Wrapped(x1+14,ny+1,v.edgeAction,RV_INK,8,false,x2-x1-28,12,2);
      }
@@ -369,7 +387,7 @@ void CSWReportView::DrawEdge(CSWVerdict *v,const int x1,const int y1,const int x
 //+------------------------------------------------------------------+
 void CSWReportView::DrawEquity(CSWVerdict *v,const int x1,const int y1,const int x2,const int y2)
   {
-   Text(x1,y1,"BALANCE (AS TESTED)",RV_NAVY,11,true);
+   Text(x1,y1,"BALANCE (CLOSED TRADES)",RV_NAVY,11,true);
    int px1=x1+64,px2=x2-6,py1=y1+44,py2=y2-22;
    int nt=ArraySize(v.tClose);
    datetime t0=v.worldFrom,t1=v.worldTo;
@@ -400,7 +418,7 @@ void CSWReportView::DrawEquity(CSWVerdict *v,const int x1,const int y1,const int
    double yHi=hi+pad,yLo=lo-pad;
 //--- drawdown label above the plot, top-left
    if(v.ddMoney>0)
-      FitText(px1,y1+22,StringFormat("Max drawdown %s (%.1f%% | max %.0f%%), %s to %s",Money(-v.ddMoney),v.rk[1][0],v.lim.dd,
+      FitText(px1,y1+22,StringFormat("Closed drawdown %s (%s | max %.0f%%), %s to %s",Money(-v.ddMoney),SW_BalPct(v.rk[1][0]),v.lim.dd,
               TimeToString(v.ddPeakT,TIME_DATE),TimeToString(v.ddTroughT,TIME_DATE)),
               (v.rkPass[1][0] ? RV_INK : RV_FAIL),9,true,px2-px1);
 //--- regime shading (same colours as the world chart markers); labels only on bands wide enough to read
@@ -454,9 +472,15 @@ void CSWReportView::DrawEquity(CSWVerdict *v,const int x1,const int y1,const int
    int yd=py2-(int)((v.deposit-yLo)/(yHi-yLo)*(py2-py1));
    for(int xx=px1;xx<px2;xx+=8)
       m_c.Line(xx,yd,MathMin(xx+4,px2),yd,A(RV_GREY));
-   Text(px1-6,py1,DoubleToString(hi,0),RV_MUTED,9,false,TA_RIGHT|TA_TOP);
-   Text(px1-6,yd,DoubleToString(v.deposit,0),RV_MUTED,9,true,TA_RIGHT|TA_VCENTER);
-   Text(px1-6,py2,DoubleToString(lo,0),RV_MUTED,9,false,TA_RIGHT|TA_BOTTOM);
+//--- the deposit label keeps its place on the dashed line; the high/low labels move away from it when they would
+//    overlap (there is free space above and below the plot) and are left out when they show the same number
+   string sDep=DoubleToString(v.deposit,0),sHi=DoubleToString(hi,0),sLo=DoubleToString(lo,0);
+   const int lab=17;                                        // label height at 9 pt, with a small gap
+   Text(px1-6,yd,sDep,RV_MUTED,9,true,TA_RIGHT|TA_VCENTER);
+   if(sHi!=sDep)
+      Text(px1-6,MathMin(py1,yd-lab/2-lab),sHi,RV_MUTED,9,false,TA_RIGHT|TA_TOP);
+   if(sLo!=sDep)
+      Text(px1-6,MathMax(py2,yd+lab/2+lab),sLo,RV_MUTED,9,false,TA_RIGHT|TA_BOTTOM);
    Text(px1,py2+4,TimeToString(t0,TIME_DATE),RV_MUTED,9,false);
    Text(px2,py2+4,TimeToString(t1,TIME_DATE),RV_MUTED,9,false,TA_RIGHT|TA_TOP);
 //--- step curve, 2 px
@@ -707,16 +731,17 @@ bool CSWReportView::Render(CSWVerdict *v,const SWBuildResult &st,const string ch
    m_c.Erase(A(clrWhite));
    DrawHeader(v,st);
    DrawBanner(v);
-   DrawRisk(v,RV_M,140,634,392);
-   DrawEdge(v,646,140,RV_W-RV_M,392);
-   DrawEquity(v,RV_M,404,860,616);
-   DrawRegimes(v,884,404,RV_W-RV_M,616);
-   m_c.Line(RV_M,624,RV_W-RV_M,624,A(RV_LINE));
-   DrawShocks(v,632,662);
-   m_c.Line(RV_M,670,RV_W-RV_M,670,A(RV_LINE));
-   DrawWhy(v,RV_M,678,760,800);
-   DrawNotice(v,st,780,678,RV_W-RV_M,800);
-   FitText(RV_M,808,"Synthetic world: a stress test, not a forecast. Positions rebuilt from Strategy Tester deals.",
+   DrawRisk(v,RV_M,140,634,416);
+   DrawEdge(v,646,140,RV_W-RV_M,416);
+   DrawEquity(v,RV_M,428,860,640);
+   DrawRegimes(v,884,428,RV_W-RV_M,640);
+   m_c.Line(RV_M,648,RV_W-RV_M,648,A(RV_LINE));
+   DrawShocks(v,656,686);
+   m_c.Line(RV_M,694,RV_W-RV_M,694,A(RV_LINE));
+   DrawWhy(v,RV_M,702,760,824);
+   DrawNotice(v,st,780,702,RV_W-RV_M,824);
+   FitText(RV_M,832,"Synthetic world: a stress test, not a forecast. Positions rebuilt from Strategy Tester deals. "
+           "Floating drawdown is MT5's own figure. Edge at extra cost is an estimate.",
            RV_MUTED,9,false,RV_W-2*RV_M);
    m_c.Update(false);
    if(!Present())

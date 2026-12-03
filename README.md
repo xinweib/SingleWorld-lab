@@ -127,15 +127,16 @@ Press **ANALYZE** for the verdict, the risk and edge results, the reasons behind
 | Section | What it tells you |
 |---|---|
 | **Verdict banner** | One word or phrase: ROBUST (green), RISK TOO HIGH (amber) or NO EDGE (red). |
-| **RISK** | Loss per trade, max drawdown, worst trade and open risk at the tested size. These depend on lot size. |
-| **EDGE** | Trades, profit factor, win rate vs breakeven win rate, wins to cover 1 loss (how many average wins it takes to earn back one average loss), expectancy, shock damage. These don't depend on lot size. |
-| **Balance chart** | The balance over the test, with each market regime shaded and the maximum drawdown marked. |
+| **RISK** | Loss per trade, closed drawdown, floating drawdown, worst trade and open risk at the tested size. These depend on lot size. The most losses in a row is shown for information and has no limit. |
+| **EDGE** | Trades, profit factor, win rate vs breakeven win rate, wins to cover 1 loss (how many average wins it takes to earn back one average loss), expectancy, shock damage. These don't depend on lot size. The last row estimates what is left of the edge at a higher spread (see *Extra costs*). |
+| **Balance chart** | The balance over the test (closed trades), with each market regime shaded and the closed drawdown marked. |
 | **Profit by regime** | How the EA did in quiet, trending and high volatility markets. |
 | **Shocks** | How many trades were caught in a black swan, the share that closed in profit or loss, and the amounts. |
 | **Reasons** | Headed by the verdict: *What stood out* (ROBUST), *Where the risk comes from* (RISK TOO HIGH) or *Where the edge falls short* (NO EDGE). The checks that decided the verdict come first, the furthest past its benchmark at the top, then any other failed checks, then context such as a losing regime. Each line gives its percentage. |
 | **NOTICE** | The result comes from one synthetic world (seed shown); retest on more seeds for full coverage. |
 
-Every figure sits next to its benchmark. Green means pass, red means fail.
+Every judged figure sits next to its benchmark. Green means pass, red means fail. Figures that are only information are
+black, or amber when extra costs would wipe out the edge.
 
 ---
 
@@ -147,9 +148,10 @@ benchmarks below are the Standard profiles, which you can change (see *Benchmark
 | Side | Check | Benchmark |
 |---|---|---|
 | **Risk** | loss per trade | max 2% of the balance when the trade opened |
-| | max drawdown | max 20% |
+| | closed drawdown (balance, closed trades only) | max 20% |
+| | floating drawdown (equity, including open trades) | max 20% |
 | | worst single trade | max 5% |
-| | open risk (positions open together × typical loss) | max 6% |
+| | open risk (the loss if every open position hit its entry stop at once) | max 6% |
 | **Edge** | trades | min 30 |
 | | profit factor | min 1.20 |
 | | win rate | above the breakeven win rate |
@@ -164,13 +166,42 @@ benchmarks below are the Standard profiles, which you can change (see *Benchmark
   broker's minimum lot size.
 - **NO EDGE**: edge fails or isn't proven. This wins over a risk failure: when both fail, the verdict is NO EDGE.
 
+### Closed and floating drawdown
+
+An EA can hold large losses open and close them in profit. The balance never shows that, so the report also judges the
+**floating drawdown**, taken from *Equity Drawdown Relative* in the MT5 tester report. It has the same limit as the
+closed drawdown. MT5 reports only the maximum, so the balance chart can't show when it happened, and the figures at
+smaller lot sizes are estimates. If the report doesn't contain it, the row says *not in report* and isn't judged.
+
+### Open risk and stop losses
+
+Open risk is the most the EA would have lost if every position open at one moment had hit its stop, in % of the balance
+at that moment. The stops are the ones on the **entry orders** in the tester report. Stops trailed later aren't in the
+report, so the real figure is often lower; a gap through the stops would make it higher.
+
+If any trade was opened **without a stop loss**, its loss has no limit, so the check fails and the row shows how many
+trades it was. This also applies to EAs that add their stop just after entry or manage it internally.
+
+### Extra costs (spread and slippage)
+
+The last EDGE row answers: is the edge still there if trading costs more than in the test? Every trade is charged an
+extra cost and the expectancy is recalculated. By default the extra cost is one typical spread of the world (*Edge at 2x
+spread*). Next to it, *gone at 33.6x spread* means the edge would only reach zero if the spread were 33.6 times the one
+in the test, so a higher number is better.
+For a fixed cost instead, set the Lab input `InpExtraCostPoints` (10 points is 1 pip on a 5 digit forex symbol). The
+text report has the full table.
+
+This is an estimate and **never changes the verdict**. It reprices the same trades; a wider spread could also trigger
+stops earlier or block entries, which only a retest can show. The spread comes from your broker's bar history, which can
+be lower than the spread you really pay.
+
 ### Benchmark profiles
 
 The table above shows the **Standard** profiles. Risk appetite differs between traders, so both sides are adjustable.
 Pick a profile in the **Risk** and **Edge** drop-downs on the Analyze tab. The report is re-judged instantly, with no
 retest, because benchmarks are applied at analysis time.
 
-| Risk profile | Loss per trade | Max drawdown | Worst trade | Open risk |
+| Risk profile | Loss per trade | Max drawdown (closed and floating) | Worst trade | Open risk |
 |---|---|---|---|---|
 | Conservative | 1% | 10% | 3% | 3% |
 | **Standard** | 2% | 20% | 5% | 6% |

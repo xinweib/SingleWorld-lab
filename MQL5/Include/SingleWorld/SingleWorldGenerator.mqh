@@ -346,6 +346,29 @@ bool CSingleWorldGenerator::Build(const SWGenConfig &cfg,MqlRates &rates[],SWEve
      }
    bool haveVol=(CopyTickVolume(cfg.sourceSymbol,cfg.timeframe,1,got,tv)==got);
    bool haveSp =(CopySpread(cfg.sourceSymbol,cfg.timeframe,1,got,sp)==got);
+//--- broken quotes: a broker's history can hold a bar with an absurd spread (seen: 362320 points on gold, typical 6).
+//    Copied into the world it triggered every buy stop at once and showed up as a 39% equity drawdown the EA never
+//    caused. Only impossible values go (over 1% of the price AND over 50x the typical spread); wide ones stay.
+   if(haveSp)
+     {
+      int srt[];
+      ArrayResize(srt,got);
+      for(int i=0;i<got;i++)
+         srt[i]=sp[i];
+      ArraySort(srt);
+      int    typical=srt[got/2];
+      double spPoint=(cfg.point>0 ? cfg.point : MathPow(10,-cfg.digits));
+      int    fixedSp=0;
+      for(int i=0;i<got;i++)
+         if(sp[i]<0 || (sp[i]*spPoint>0.01*c[i] && sp[i]>50.0*typical))
+           {
+            sp[i]=typical;
+            fixedSp++;
+           }
+      if(fixedSp>0)
+         PrintFormat("SingleWorld: %d source bar(s) had a broken spread and got the typical one (%d points) instead.",
+                     fixedSp,typical);
+     }
 
 //--- extract log-space bar shapes
    int n=got-1;

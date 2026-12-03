@@ -593,10 +593,12 @@ void SW_ParseSheet(const string &xml,const string &ss[],CSWDealCollector &col)
 //| Public: deals from an .xlsx tester report (MQL5/Files, then      |
 //| Common/Files). Returns number of deals, -1 on error.             |
 //+------------------------------------------------------------------+
-int SW_ReadXlsxDeals(const string fileName,SWDeal &deals[],string &where,string &err,string &warn,string &expert)
+int SW_ReadXlsxDeals(const string fileName,SWDeal &deals[],string &where,string &err,string &warn,string &expert,
+                     double &eqDD)
   {
    ArrayResize(deals,0);
    expert="";
+   eqDD=-1.0;
    where="";
    err="";
    warn="";
@@ -665,6 +667,7 @@ int SW_ReadXlsxDeals(const string fileName,SWDeal &deals[],string &where,string 
      }
    int n=col.Finish(err,warn);
    expert=col.expert;
+   eqDD=col.eqDD;
    if(n>0)
      {
       ArrayResize(deals,n);
